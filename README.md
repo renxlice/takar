@@ -26,10 +26,10 @@ To make results 100% reproducible without exposing private merchant records, the
 | **Kampus Bento & Kopi Kiosk** | **$3,901.75 (3.3%)** | $3,144.80 (13.4%) | $2,448.40 (22.4%) | $3,796.05 (8.4%) |
 | **Tani Corner Fresh Market** | **$3,058.85 (3.1%)** | $2,349.15 (14.6%) | $2,128.20 (18.4%) | $2,557.65 (18.8%) |
 
-## Honest Tools, AI & Attribution Disclosure
-- **Builder:** Andi Ryaas Saputra Effendy (`@codewithandi`, solo founder) — product concept, problem scope, UI/UX direction and critique, iterative QA review, deployment, and submission.
-- **AI Assistance:** Built with **Google Antigravity (Gemini)** as an AI coding, testing, visual-asset, and Remotion video-editing assistant under direct human review and iterative verification; Microsoft Edge Neural TTS (`en-US-BrianMultilingualNeural`) for English demo video narration.
-- **Core Stack & Published Sources:** Zero-dependency vanilla ES Modules (HTML5 Canvas, CSS, JS), Node.js test runner, GitHub Pages; published statistics cited from UNEP Food Waste Index Report (2024), National Restaurant Association (2024–2025), ReFED, FAO Food Wastage Footprint (~2.5 kg CO₂e/kg), and public merchant fee tiers from DoorDash, Uber Eats, GrabFood, MarketMan, and Too Good To Go.
+## Tools, AI & Sources
+- **Solo Founder:** Andi Ryaas Saputra Effendy (`@codewithandi`) — product concept, problem research, UI/UX direction, QA testing, and deployment.
+- **Tech Stack & AI Tools:** Zero-dependency vanilla ES Modules (HTML5 Canvas, CSS, JS), Node.js (`npm test`), GitHub Pages, Remotion, and FFmpeg. AI tools used for development and media assistance: **Gemini / Antigravity** (coding assistance & hero artwork) and **Edge Neural TTS** (English video narration).
+- **Published Sources:** UNEP Food Waste Index Report (2024), ReFED, National Restaurant Association (2024–2025), FAO Food Wastage Footprint (~2.5 kg CO₂e/kg), and public merchant fee schedules from DoorDash, Uber Eats, GrabFood, MarketMan, and Too Good To Go.
 
 ## Security & Architecture
 - **Zero backend / zero tracking:** Strict Content Security Policy (`connect-src 'none'`, `script-src 'self'`, `frame-ancestors 'none'`).
