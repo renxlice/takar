@@ -540,35 +540,60 @@ export class ShelfVisualizer3D {
       ctx.fillText(skuLbl, labelX, labelBaseY);
     }
 
-    // Quiet single-line top legend (sentence case, no uppercase tracking)
-    ctx.textAlign = "left";
-    ctx.font = "400 11.5px -apple-system, BlinkMacSystemFont, sans-serif";
-    ctx.fillStyle = "#4cc38a";
-    ctx.fillRect(16, 18, 8, 8);
-    ctx.fillStyle = "#aba396";
-    ctx.fillText("Optimal batch Q*", 30, 26);
+    // Quiet single-line top bar: switches cleanly to full-width SKU inspector on hover (zero text overlap at any width)
+    const hov = this.hoveredIdx >= 0 ? items[this.hoveredIdx] : null;
+    if (hov) {
+      const isHovSurge = hov.optimalQ > hov.historicQ;
+      const statsText = `Q* ${hov.optimalQ} · exp ${hov.muTomorrow} · CR ${hov.criticalRatio}%`;
+      ctx.font = "500 11px 'JetBrains Mono', ui-monospace, monospace";
+      const statsW = ctx.measureText(statsText).width;
 
-    ctx.strokeStyle = "rgba(229, 83, 75, 0.72)";
-    ctx.setLineDash([3, 2]);
-    ctx.strokeRect(142, 18, 8, 8);
-    ctx.setLineDash([]);
-    ctx.fillStyle = "#aba396";
-    ctx.fillText("Prevented over-prep", 156, 26);
+      // Subtle active indicator dot + truncated SKU name constrained strictly away from right-hand stats
+      ctx.fillStyle = isHovSurge ? "#df913b" : "#4cc38a";
+      ctx.fillRect(16, 18, 8, 8);
 
-    if (w >= 460) {
+      const maxNameW = Math.max(48, w - 52 - statsW);
+      ctx.textAlign = "left";
+      ctx.font = "500 11.5px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillStyle = "#efe9de";
+      let nameLbl = String(hov.name || "");
+      if (ctx.measureText(nameLbl).width > maxNameW) {
+        while (nameLbl.length > 3 && ctx.measureText(`${nameLbl}…`).width > maxNameW) {
+          nameLbl = nameLbl.slice(0, -1).trimEnd();
+        }
+        nameLbl = `${nameLbl}…`;
+      }
+      ctx.fillText(nameLbl, 30, 26);
+
       ctx.textAlign = "right";
+      ctx.font = "500 11px 'JetBrains Mono', ui-monospace, monospace";
+      ctx.fillStyle = "#aba396";
+      ctx.fillText(statsText, w - 16, 26);
+    } else {
+      ctx.textAlign = "left";
+      ctx.font = "400 11.5px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillStyle = "#4cc38a";
+      ctx.fillRect(16, 18, 8, 8);
+      ctx.fillStyle = "#aba396";
+      ctx.fillText("Optimal batch Q*", 30, 26);
+
+      const optEnd = 30 + ctx.measureText("Optimal batch Q*").width;
+      const dashX = Math.round(optEnd + 16);
+      ctx.strokeStyle = "rgba(229, 83, 75, 0.72)";
+      ctx.setLineDash([3, 2]);
+      ctx.strokeRect(dashX, 18, 8, 8);
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#aba396";
+      ctx.fillText("Prevented over-prep", dashX + 14, 26);
+
+      const legendRight = dashX + 14 + ctx.measureText("Prevented over-prep").width;
+      const hintText = "Drag to orbit 3D counter";
       ctx.font = "400 11px 'JetBrains Mono', ui-monospace, monospace";
-      const hov = this.hoveredIdx >= 0 ? items[this.hoveredIdx] : null;
-      if (hov) {
-        ctx.fillStyle = "#efe9de";
-        ctx.fillText(
-          `${hov.name} · Q* ${hov.optimalQ} (exp ${hov.muTomorrow}, CR ${hov.criticalRatio}%)`,
-          w - 16,
-          26
-        );
-      } else {
+      const hintW = ctx.measureText(hintText).width;
+      if (w - 16 - hintW > legendRight + 20) {
+        ctx.textAlign = "right";
         ctx.fillStyle = "#857d71";
-        ctx.fillText("Drag to orbit 3D counter", w - 16, 26);
+        ctx.fillText(hintText, w - 16, 26);
       }
     }
 
