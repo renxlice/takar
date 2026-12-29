@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Takar — One-Page Business Brief (VentureForge 2026)</title>
+  <style>
+    @page { size: letter; margin: 0.32in 0.42in; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #1a1614;
+      background: #ffffff;
+      font-size: 8.5pt;
+      line-height: 1.33;
+    }
+    @media screen {
+      body {
+        max-width: 850px;
+        margin: 0 auto;
+        padding: 32px 42px;
+      }
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      border-bottom: 2.2px solid #1a1614;
+      padding-bottom: 6px;
+      margin-bottom: 8px;
+    }
+    .brand-row { display: flex; align-items: center; gap: 8px; }
+    .mark {
+      width: 26px; height: 26px; border-radius: 6px; background: #1a1614;
+      color: #f6f2ea; font-family: Georgia, serif; font-weight: 700; font-size: 14.5pt;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .mark span { color: #b84a24; }
+    h1 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 16.5pt;
+      margin: 0;
+      letter-spacing: -0.02em;
+    }
+    .sub { font-size: 8.1pt; color: #574f49; margin-top: 1px; }
+    .meta-right {
+      text-align: right;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 7.2pt;
+      color: #574f49;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+    .meta-right strong { color: #b84a24; }
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 7px;
+      margin-bottom: 8px;
+    }
+    .kpi {
+      background: #f6f2ea;
+      border: 1px solid #dfd7c8;
+      border-top: 2.5px solid #b84a24;
+      border-radius: 6px;
+      padding: 5px 7px;
+    }
+    .kpi.sage { border-top-color: #245943; }
+    .kpi-lbl { font-size: 6.8pt; text-transform: uppercase; letter-spacing: 0.04em; color: #665d56; font-weight: 700; }
+    .kpi-val { font-family: ui-monospace, Menlo, monospace; font-size: 11.5pt; font-weight: 700; color: #1a1614; margin: 1px 0; }
+    .kpi.sage .kpi-val { color: #245943; }
+    .kpi-note { font-size: 6.9pt; color: #574f49; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+      margin-bottom: 8px;
+    }
+    .box {
+      border: 1px solid #dfd7c8;
+      border-radius: 7px;
+      padding: 7px 10px;
+      background: #fffdf9;
+    }
+    .box h2 {
+      font-family: Georgia, serif;
+      font-size: 10pt;
+      margin: 0 0 4px;
+      color: #1a1614;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .num {
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 7.5pt;
+      font-weight: 700;
+      background: #1a1614;
+      color: #f6f2ea;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    ul { margin: 3px 0 0; padding-left: 13px; }
+    li { margin-bottom: 2.8px; }
+    li:last-child { margin-bottom: 0; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 7.6pt;
+      margin-top: 4px;
+    }
+    th {
+      text-align: left;
+      background: #f6f2ea;
+      border-bottom: 1.2px solid #c8bca8;
+      padding: 3.5px 4.5px;
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 6.9pt;
+      text-transform: uppercase;
+      color: #4b443e;
+    }
+    td {
+      padding: 3.5px 4.5px;
+      border-bottom: 1px solid #ece5d8;
+      vertical-align: top;
+    }
+    tr.win td { background: rgba(36, 89, 67, 0.08); font-weight: 600; }
+
+    .roadmap {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+      margin-top: 4px;
+    }
+    .phase {
+      background: #faf6ee;
+      border: 1px solid #dfd7c8;
+      border-radius: 6px;
+      padding: 6px 7px;
+    }
+    .phase-tag {
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 7pt;
+      font-weight: 700;
+      color: #b84a24;
+      text-transform: uppercase;
+      margin-bottom: 2px;
+    }
+    .phase strong { display: block; font-size: 8.2pt; margin-bottom: 2px; }
+    .phase p { margin: 0; font-size: 7.5pt; color: #4b443e; line-height: 1.3; }
+
+    .foot {
+      margin-top: 7px;
+      padding-top: 5px;
+      border-top: 1px solid #c8bca8;
+      display: flex;
+      justify-content: space-between;
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 6.9pt;
+      color: #665d56;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand-row">
+      <div class="mark">T<span>.</span></div>
+      <div>
+        <h1>Takar — One-Page Business Brief</h1>
+        <div class="sub">Local-First Daily Prep Forecaster, Delivery Margin X-Ray &amp; 6 PM Surplus Rescue for Neighborhood Shops</div>
+      </div>
+    </div>
+    <div class="meta-right">
+      <strong>TRACK: COMMUNITY &amp; SOCIAL GOOD</strong><br/>
+      VentureForge 2026 · Solo Founder: Andi Ryaas S. E.<br/>
+      Live App: renxlice.github.io/takar
+    </div>
+  </div>
+
+  <div class="kpi-strip">
+    <div class="kpi">
+      <div class="kpi-lbl">Shop-Level Waste (UNEP)</div>
+      <div class="kpi-val">421M t/yr</div>
+      <div class="kpi-note">Foodservice (290M) + Retail (131M)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">Thin Shop Margins (NRA)</div>
+      <div class="kpi-val">2.8% – 5%</div>
+      <div class="kpi-note">vs. 15–30% delivery app fees</div>
+    </div>
+    <div class="kpi sage">
+      <div class="kpi-lbl">Backtest Waste Cut</div>
+      <div class="kpi-val">20.1% → 3.4%</div>
+      <div class="kpi-note">+$572/wk (+$2,480/mo) on Sora Pack</div>
+    </div>
+    <div class="kpi sage">
+      <div class="kpi-lbl">Unit Economics (Plus)</div>
+      <div class="kpi-val">$14 / mo</div>
+      <div class="kpi-note">~94% gross margin · Break-even: 4 shops</div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="box">
+      <h2><span class="num">01</span> Who Has the Problem &amp; How We Know</h2>
+      <p style="margin:0 0 4px;"><strong>Target Customer:</strong> Independent neighborhood bakeries, campus coffee/bento kiosks, and small local produce/corner shops (1–3 storefronts, 10–30 daily perishable SKUs).</p>
+      <ul>
+        <li><strong>Published Evidence:</strong> UNEP Food Waste Index (2024) tracks <strong>1.05B tonnes</strong> wasted globally, with <strong>421M tonnes</strong> in foodservice &amp; retail. ReFED reports cafés &amp; bakeries lose <strong>8–12% of purchased food</strong> (2–4% of gross revenue), driven by over-prep (25–30%) and over-buying (up to 35%).</li>
+        <li><strong>Margin Squeeze:</strong> National Restaurant Association benchmarks show independent median profit at just <strong>2.8–5%</strong> after <strong>30–35%+ wholesale inflation</strong> since 2019, while DoorDash, Uber Eats, and GrabFood take <strong>15–30% commission</strong> (30–40% true cost with fees &amp; packaging).</li>
+        <li><strong>Direct Local Checks (Anonymized):</strong> Conversations with 5 independent campus-area bakery, coffee, and lunch-kiosk operators in Jakarta confirmed every owner guesses daily batch counts on paper, cuts prices ad hoc at closing, refuses to upload raw revenue to cloud SaaS, and loses money on several delivery-app items without realizing it.</li>
+      </ul>
+    </div>
+
+    <div class="box">
+      <h2><span class="num">02</span> What They Use Today &amp; Why Takar Wins</h2>
+      <table>
+        <thead>
+          <tr><th>Alternative Today</th><th>Cost &amp; Friction</th><th>Why Takar Is Better</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Gut feel / Paper</strong></td>
+            <td>$0, but 8–20% waste on rainy days</td>
+            <td>In-browser Ridge ML + Newsvendor <em>Q</em>* cuts waste to ~3.4% in &lt;3 ms.</td>
+          </tr>
+          <tr>
+            <td><strong>Enterprise ERPs</strong><br/>(MarketMan, 7shifts)</td>
+            <td>$199–$400/mo + cloud POS lock-in</td>
+            <td><strong>$0 core / $14 Plus</strong>, works from any CSV, 0 bytes uploaded.</td>
+          </tr>
+          <tr>
+            <td><strong>Surplus Apps</strong><br/>(Too Good To Go)</td>
+            <td>$1.79–$3+/bag; reactive only; geo-limited</td>
+            <td>Prevents morning over-prep <em>first</em> + 0% fee 6 PM local rescue posters.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p style="margin:6px 0 0;font-size:8.2pt;color:#3d3733;"><strong>Key Defensible Angle:</strong> Takar combines <em>upstream</em> Newsvendor spoilage math, <em>midstream</em> delivery-commission margin auditing, and <em>downstream</em> direct 6 PM community rescue — all running locally offline in any browser with zero cloud privacy risk.</p>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="box">
+      <h2><span class="num">03</span> Revenue Model, Costs &amp; Sustainability</h2>
+      <ul>
+        <li><strong>Freemium Core ($0 forever):</strong> Single-shop local Newsvendor prep forecaster, Delivery Margin X-Ray, and 6 PM Rescue Poster generator — removes adoption friction for cash-strapped neighborhood shops.</li>
+        <li><strong>Takar Plus ($14/mo global · Rp 99,000/mo Indonesia):</strong> Saves multi-month POS CSV history locally with encrypted backup, one-click Square/Toast/Moka/Majoo POS column presets, automated daily weather fetch, and multi-branch PDF/CSV prep sheets.</li>
+        <li><strong>Shop Owner ROI:</strong> Saving just 12 wasted pastries or fixing 1 money-losing delivery item/week recovers <strong>$180–$450+/mo</strong> — a <strong>13×–32× ROI</strong> on $14/mo.</li>
+        <li><strong>Lean Cost Structure (~94% Gross Margin):</strong> Because ML training and poster rendering run 100% client-side, there are <strong>$0 LLM token bills</strong>. Fixed monthly hosting/domain/payment overhead is ~$45/mo — Takar reaches <strong>operating break-even at just 4 paying local shops</strong>.</li>
+      </ul>
+    </div>
+
+    <div class="box">
+      <h2><span class="num">04</span> Verified Proof &amp; Honest Limits</h2>
+      <ul>
+        <li><strong>Chronological Out-of-Sample Backtest (Days 1–21 → unseen Days 22–28):</strong> Across 3 local shop datasets, Takar Newsvendor ML outperformed 7-Day Moving Average, Naive Yesterday Copy, and Gut-Feel (+15%) on net profit and waste % in all 3 shops (e.g., Sora Bakehouse: <strong>$3,865.90</strong> &amp; 3.4% waste vs. $3,293.05 &amp; 20.1% waste).</li>
+        <li><strong>Honest Failure Modes Disclosed In-App:</strong> Needs ≥7–14 days of history for brand-new menu items (cold start); cannot foresee sudden street closures or unannounced catering orders; designed strictly for 24-hour perishables, not dry inventory.</li>
+        <li><strong>Privacy &amp; Security:</strong> Strict <code>connect-src 'none'</code> CSP guarantees POS CSVs never leave the shop's browser, with binary upload blocking and CSV formula-injection neutralization verified by automated <code>npm test</code>.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2><span class="num">05</span> Next 3 Months Execution Roadmap (Jan – Mar 2027)</h2>
+    <div class="roadmap">
+      <div class="phase">
+        <div class="phase-tag">Month 1 · Pilot &amp; Validation</div>
+        <strong>10 Real Neighborhood Shops</strong>
+        <p>Onboard 10 campus-area bakeries &amp; bento kiosks in Jakarta/Bandung in person using their real POS CSV exports. Measure actual 14-day waste-kg drop and refine rain/payday presets from live kitchen feedback.</p>
+      </div>
+      <div class="phase">
+        <div class="phase-tag">Month 2 · Zero-Friction Workflow</div>
+        <strong>1-Click POS Presets &amp; WhatsApp</strong>
+        <p>Ship native column mappers for Square, Toast, Moka, and Kasir Pintar CSVs, add optional Open-Meteo tomorrow weather lookup, and partner with 3 university student sustainability clubs to distribute 6 PM rescue posters.</p>
+      </div>
+      <div class="phase">
+        <div class="phase-tag">Month 3 · Paid Launch &amp; Growth</div>
+        <strong>35 Paying Shops ($490+ MRR)</strong>
+        <p>Launch Takar Plus ($14/mo · Rp 99k/mo) with local merchant referral credits ("Invite a neighbor shop, get 1 month free"). Target 35 paying shops (~$490 MRR, >10× above operating break-even) and publish open local waste-reduction benchmarks.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>Sources: UNEP Food Waste Index Report (2024) · ReFED Surplus Food Data · National Restaurant Association · DoorDash/UberEats/GrabFood Merchant Fee Schedules</span>
+    <span>MIT Open Source · Built Dec 27–29, 2026 for VentureForge</span>
+  </div>
+</body>
+</html>

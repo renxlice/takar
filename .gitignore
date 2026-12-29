@@ -1,0 +1,6 @@
+node_modules/
+.DS_Store
+Thumbs.db
+store-assets/*.mp4
+store-assets/*.wav
+store-assets/*.mp3

@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none';" />
+  <title>Takar — Local Shop Prep, Margin &amp; Surplus Rescue Copilot</title>
+  <meta name="description" content="Local-first daily prep forecaster (Newsvendor ML), delivery-app commission margin X-Ray, and 6 PM closing-hour surplus rescue poster generator for neighborhood shops. 0 bytes uploaded." />
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="#top" class="brand">
+        <img src="./assets/logo.svg" alt="Takar logo" class="brand-mark" width="30" height="30" />
+        <span class="brand-name">Takar<span>.</span></span>
+        <span class="brand-tag">Local Shop Waste &amp; Margin Copilot</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary sections">
+        <a href="#shops">1. Shop Data</a>
+        <a href="#prep-desk">2. Prep Forecast</a>
+        <a href="#margin-xray">3. Margin X-Ray</a>
+        <a href="#surplus-rescue">4. 6 PM Rescue</a>
+        <a href="#evidence">Evidence &amp; Limits</a>
+      </nav>
+
+      <div class="top-actions">
+        <button id="btn-currency" type="button" class="btn-pill mono" title="Switch display currency (USD / IDR)">USD $</button>
+        <button id="btn-guide" type="button" class="btn-pill">Guide</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ASYMMETRIC EDITORIAL HERO -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">Community &amp; Social Good · Local-First Operations AI</div>
+          <h1 class="hero-title">Stop throwing away tomorrow’s profit before your shop even opens.</h1>
+          <p class="hero-lead">
+            Independent bakeries, cafés, and corner markets survive on 3–5% net margins while losing 8–12% of fresh food to guesswork prep and 15–30% delivery app fees. <strong>Takar</strong> runs 100% locally in your browser to forecast exact morning batch sizes, expose money-losing delivery items, and turn 6 PM leftovers into direct neighborhood cash.
+          </p>
+          <div class="hero-cta-row">
+            <a href="#prep-desk" class="btn-primary">Open Morning Prep Desk ↓</a>
+            <button id="btn-hero-upload" type="button" class="btn-secondary">Upload Your Own POS CSV</button>
+          </div>
+          <div class="trust-strip">
+            <span>0 bytes uploaded to cloud</span>
+            <span>Real in-browser Ridge + Newsvendor ML</span>
+            <span>Works offline in any kitchen</span>
+          </div>
+        </div>
+
+        <aside class="ledger-receipt" aria-label="Live shop diagnostic receipt">
+          <div class="receipt-head">
+            <span id="receipt-shop-name" class="receipt-title">Sora Neighborhood Bakehouse</span>
+            <span id="receipt-speed" class="receipt-time">Trained in 1.2 ms</span>
+          </div>
+          <div class="receipt-kpi-grid">
+            <div class="kpi-cell">
+              <div class="kpi-label">Est. Monthly Profit Lift</div>
+              <div id="kpi-profit-lift" class="kpi-value sage">+$2,480</div>
+              <div class="kpi-sub">vs. gut-feel overprep</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Out-of-Sample Waste</div>
+              <div id="kpi-waste-rate" class="kpi-value terracotta">3.4%</div>
+              <div id="kpi-waste-baseline" class="kpi-sub">down from 20.1%</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Fresh Food Saved / Mo</div>
+              <div id="kpi-kg-saved" class="kpi-value">250.7 kg</div>
+              <div class="kpi-sub">kept out of landfill</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Delivery Bleeding SKUs</div>
+              <div id="kpi-bleeding" class="kpi-value crimson">0 items</div>
+              <div id="kpi-comm-sub" class="kpi-sub">at 25% app fee</div>
+            </div>
+          </div>
+          <div id="receipt-note" class="receipt-foot">
+            Chronological 21-day train / 7-day unseen test backtest running live in your browser. Change weather, commission, or drop your own CSV below.
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- STEP 01: SELECT REAL-WORLD LOCAL SHOP OR UPLOAD POS CSV -->
+    <section id="shops" class="section visible">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="step-kicker">Step 01 · Shop Ledger</div>
+            <h2 class="section-title">Choose a local shop dataset or load your own POS CSV</h2>
+            <p class="section-desc">Each sample contains 28 consecutive days of realistic daily demand, weather sensitivity, and unit costs. Or drop any Square, Toast, or Moka CSV — parsed privately on-device.</p>
+          </div>
+        </div>
+
+        <div id="shop-strip" class="shop-strip" role="tablist" aria-label="Local shop datasets"></div>
+
+        <div id="csv-studio" class="csv-studio">
+          <div class="csv-grid">
+            <div>
+              <input id="csv-file-input" type="file" accept=".csv,.txt" style="display:none;" />
+              <div id="csv-dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload POS CSV file">
+                <strong style="display:block;font-size:14px;margin-bottom:4px;">Drop or select a local POS .csv file</strong>
+                <span style="font-size:12px;color:var(--ink-muted);">Columns auto-detected: date, item, sold, wasted, price, cost, weather, event · Max 5 MB · 0 bytes uploaded</span>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+                <button id="btn-load-sample-csv" type="button" class="btn-secondary btn-sm">Paste Sample CSV</button>
+                <button id="btn-download-template-csv" type="button" class="btn-secondary btn-sm">Download Template .csv</button>
+              </div>
+            </div>
+            <div>
+              <label for="csv-paste-input" style="display:block;font-size:12px;font-weight:700;margin-bottom:6px;">Or paste CSV rows directly:</label>
+              <textarea id="csv-paste-input" class="csv-textarea" placeholder="date,item,sold,wasted,price,cost,weather,event&#10;2026-12-01,Butter Croissant,41,8,4.50,1.45,sunny,normal"></textarea>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;flex-wrap:wrap;">
+                <div id="csv-status" class="csv-status" role="status" aria-live="polite"></div>
+                <button id="btn-run-csv" type="button" class="btn-primary btn-sm">Train Local Forecaster →</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 02: MORNING PREP FORECAST (RIDGE ML + NEWSVENDOR OPTIMIZER + 3D COUNTER) -->
+    <section id="prep-desk" class="section visible">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="step-kicker">Step 02 · Morning Prep Desk</div>
+            <h2 class="section-title">Exact batch counts calibrated for tomorrow’s weather &amp; margin</h2>
+            <p class="section-desc">Takar fits a closed-form L2 Ridge demand model in-browser, then solves the perishable Newsvendor Critical Ratio so high-margin items stay stocked while low-margin perishables don’t rot on rainy days.</p>
+          </div>
+          <button id="btn-export-prep-csv" type="button" class="btn-secondary btn-sm">Export Prep Sheet (.csv)</button>
+        </div>
+
+        <div class="controls-bar">
+          <div class="ctrl-group">
+            <label>Tomorrow’s Day of Week</label>
+            <div id="ctrl-day" class="seg-row"></div>
+          </div>
+          <div class="ctrl-group">
+            <label>Weather Forecast</label>
+            <div id="ctrl-weather" class="seg-row"></div>
+          </div>
+          <div class="ctrl-group">
+            <label>Neighborhood Foot Traffic</label>
+            <div id="ctrl-event" class="seg-row"></div>
+          </div>
+        </div>
+
+        <div class="prep-workspace">
+          <div class="panel-card">
+            <div class="card-header">
+              <h3 class="card-title">3D Isometric Prep Counter</h3>
+              <span id="shelf-caption" class="card-sub">Solid = Takar Q* · Dashed = Avoided Waste</span>
+            </div>
+            <div class="shelf-canvas-wrap">
+              <canvas id="shelf-3d-canvas" aria-label="Interactive 3D batch counter chart"></canvas>
+            </div>
+            <p id="prep-plain-summary" style="font-size:12.8px;color:var(--ink-2);margin:12px 0 0;"></p>
+          </div>
+
+          <div class="panel-card">
+            <div class="card-header">
+              <h3 class="card-title">Tomorrow’s Morning Prep Sheet</h3>
+              <span id="prep-total-badge" class="badge sage">114 units</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Menu Item</th>
+                    <th>Expected</th>
+                    <th>Optimal Q*</th>
+                    <th>vs. Usual</th>
+                    <th>Crit. Ratio</th>
+                  </tr>
+                </thead>
+                <tbody id="prep-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- REPRODUCIBLE OUT-OF-SAMPLE BACKTEST -->
+        <div class="panel-card bt-card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Reproducible Out-of-Sample Backtest (Live Proof)</h3>
+              <span id="bt-meta" class="card-sub">Trained strictly on Days 1–21 · Tested on unseen Days 22–28</span>
+            </div>
+            <span id="bt-lift-pill" class="badge sage">+$572.85 / week vs. Gut-Feel</span>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Prep Strategy</th>
+                  <th>7-Day Net Profit</th>
+                  <th>Spoilage Waste %</th>
+                  <th>Stockout %</th>
+                  <th>Wasted Food (kg)</th>
+                </tr>
+              </thead>
+              <tbody id="bt-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 03: DELIVERY APP COMMISSION & INFLATION MARGIN X-RAY -->
+    <section id="margin-xray" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="step-kicker">Step 03 · Delivery Margin X-Ray</div>
+            <h2 class="section-title">Spot bestselling items silently bleeding cash on delivery apps</h2>
+            <p class="section-desc">DoorDash, Uber Eats, and GrabFood take 15–30% commissions before packaging and payment fees. Slide your real app cut and ingredient inflation to see which items need a delivery menu adjustment.</p>
+          </div>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-box">
+            <div class="slider-top">
+              <strong>Delivery App Commission Rate</strong>
+              <span id="lbl-comm-val" class="slider-val">25%</span>
+            </div>
+            <input id="rng-commission" type="range" min="0" max="35" step="1" value="25" aria-label="Delivery commission percentage" />
+            <div id="comm-presets" class="seg-row" style="margin-top:10px;">
+              <button type="button" class="seg-btn" data-comm="0">Direct Pickup 0%</button>
+              <button type="button" class="seg-btn" data-comm="15">Basic 15%</button>
+              <button type="button" class="seg-btn active" data-comm="25">Plus 25%</button>
+              <button type="button" class="seg-btn" data-comm="30">Premier / Grab 30%</button>
+            </div>
+          </div>
+
+          <div class="slider-box">
+            <div class="slider-top">
+              <strong>Supplier Ingredient Cost Inflation</strong>
+              <span id="lbl-infl-val" class="slider-val">+0%</span>
+            </div>
+            <input id="rng-inflation" type="range" min="0" max="25" step="1" value="0" aria-label="Ingredient cost inflation percentage" />
+            <p style="font-size:12px;color:var(--ink-muted);margin:10px 0 0;">
+              Simulates butter, flour, dairy, or protein price hikes — automatically recalculates both Morning Prep Critical Ratios and Delivery Net Profit.
+            </p>
+          </div>
+        </div>
+
+        <div id="margin-grid" class="margin-grid"></div>
+      </div>
+    </section>
+
+    <!-- STEP 04: 6 PM CLOSING-HOUR SURPLUS RESCUE -->
+    <section id="surplus-rescue" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="step-kicker">Step 04 · 6 PM Surplus Rescue</div>
+            <h2 class="section-title">Turn tonight’s unsold counter items into direct local cash &amp; zero waste</h2>
+            <p class="section-desc">Enter what is left on the shelf 90 minutes before closing. Takar enforces a strict packaging cost floor, calculates CO₂e saved, and generates a ready-to-post neighborhood rescue poster with 0% middleman fees.</p>
+          </div>
+        </div>
+
+        <div class="rescue-grid">
+          <div class="panel-card">
+            <div class="card-header">
+              <h3 class="card-title">Unsold Shelf Count Tonight</h3>
+              <span id="rescue-discount-lbl" class="badge terracotta">40% off</span>
+            </div>
+
+            <div id="rescue-steppers" class="stepper-list"></div>
+
+            <div style="margin-bottom:14px;">
+              <div class="slider-top" style="margin-bottom:6px;">
+                <strong style="font-size:12.5px;">Closing-Hour Clearance Discount (Floor-Protected)</strong>
+                <span id="lbl-disc-val" class="mono-num" style="color:var(--terracotta);">40%</span>
+              </div>
+              <input id="rng-discount" type="range" min="20" max="60" step="5" value="40" aria-label="Clearance discount percentage" />
+            </div>
+
+            <div class="rescue-kpis">
+              <div class="kpi-cell">
+                <div class="kpi-label">Cash Recovered</div>
+                <div id="rkpi-cash" class="kpi-value sage">$67.50</div>
+              </div>
+              <div class="kpi-cell">
+                <div class="kpi-label">Food Rescued</div>
+                <div id="rkpi-kg" class="kpi-value">6.5 kg</div>
+              </div>
+              <div class="kpi-cell">
+                <div class="kpi-label">CO₂e Avoided</div>
+                <div id="rkpi-co2" class="kpi-value terracotta">16.3 kg</div>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+              <strong style="font-size:12.5px;">Direct WhatsApp / Neighborhood Broadcast</strong>
+              <div class="seg-row">
+                <button id="btn-wa-en" type="button" class="seg-btn active">English</button>
+                <button id="btn-wa-id" type="button" class="seg-btn">Bahasa ID</button>
+              </div>
+            </div>
+            <textarea id="rescue-whatsapp" class="broadcast-box" readonly></textarea>
+            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+              <button id="btn-copy-wa" type="button" class="btn-primary btn-sm">Copy Broadcast Message</button>
+              <button id="btn-download-audit-json" type="button" class="btn-secondary btn-sm">Export Shop Audit (.json)</button>
+            </div>
+          </div>
+
+          <div class="panel-card" style="text-align:center;">
+            <div class="card-header" style="text-align:left;">
+              <h3 class="card-title">Ready-to-Post Rescue Poster</h3>
+              <span class="card-sub">1080×1350 PNG · 100% Client-Side</span>
+            </div>
+            <div class="poster-frame">
+              <canvas id="rescue-poster-canvas" aria-label="Generated 6 PM closing-hour rescue poster preview"></canvas>
+            </div>
+            <button id="btn-download-poster" type="button" class="btn-primary" style="width:100%;max-width:420px;">Download High-Res Poster (.png)</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 05: EVIDENCE, HONEST FAILURE MODES & STARTUP ECONOMICS -->
+    <section id="evidence" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="step-kicker">Step 05 · Evidence, Honest Boundaries &amp; Business Sustainability</div>
+            <h2 class="section-title">Grounded in published data, honest about where models fail</h2>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel-card">
+            <h3 class="card-title" style="margin-bottom:12px;">Published Problem Evidence &amp; Business Model</h3>
+            <ul class="clean-list">
+              <li><strong>421M tonnes/year shop-level waste (UNEP 2024):</strong> Global foodservice (290M tonnes) and retail (131M tonnes) account for ~40% of tracked consumer-level food waste.</li>
+              <li><strong>8–12% bakery waste on 3–5% net margins (ReFED &amp; NRA):</strong> Independent shops face 30–35%+ cumulative wholesale input inflation and lose 2–4% of gross revenue directly to perishable spoilage.</li>
+              <li><strong>15–30% delivery commissions (DoorDash / Uber Eats / GrabFood):</strong> Combined with packaging and payment fees, true per-order delivery costs reach 30–40%, erasing profit on low-margin items.</li>
+              <li><strong>Sustainable Freemium Unit Economics:</strong> Core local forecaster is <strong>$0 forever</strong> for micro-shops; <strong>Takar Plus ($14/mo or Rp 99k/mo)</strong> adds multi-month POS templates, supplier inflation alerts, and WhatsApp rescue links. Because all ML runs locally in-browser, marginal server cost is near $0 (~94% gross margin; break-even at 4 paying shops).</li>
+            </ul>
+          </div>
+
+          <div class="panel-card">
+            <h3 class="card-title" style="margin-bottom:12px;">Where Takar Can Fail &amp; What Owners Must Verify</h3>
+            <ul class="clean-list">
+              <li><strong>Brand-new menu launches (cold start):</strong> Without at least 7–14 days of sales history, Ridge regression cannot estimate rain or weekend elasticity yet — use manual owner intuition for week 1.</li>
+              <li><strong>One-off shocks &amp; street closures:</strong> Sudden construction outside the storefront, power outages, or unannounced bulk catering orders fall outside historical weather/event features.</li>
+              <li><strong>Long-shelf-life dry goods:</strong> Newsvendor single-period math is designed for 24-hour perishables (pastries, fresh meals, cut fruit), not canned goods or coffee beans stored across months.</li>
+              <li><strong>Zero-data-leak guarantee:</strong> Strict CSP (`connect-src 'none'`) blocks all outbound network requests from the app; shop POS CSVs never leave the merchant’s browser.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container footer">
+    <span><strong>Takar.</strong> — Crafted in Jakarta, Indonesia with Batik Kawung heritage · MIT Open Source · Built for VentureForge 2026 (Community &amp; Social Good)</span>
+    <span>0 Bytes Uploaded · Local-First Operations AI · Offline PWA</span>
+  </footer>
+
+  <!-- CLEAN FIRST-VISIT INTERACTIVE WALKTHROUGH -->
+  <div id="guide-backdrop" class="guide-backdrop" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+    <div class="guide-modal">
+      <div class="eyebrow" style="margin-bottom:6px;">30-Second Walkthrough</div>
+      <h2 id="guide-title" class="section-title" style="font-size:24px;margin-bottom:6px;">Welcome to Takar.</h2>
+      <p style="font-size:13.5px;color:var(--ink-2);margin:0;">
+        Built for neighborhood bakeries, cafés, and corner grocers to stop daily food waste and delivery-app profit leaks — 100% private in your browser.
+      </p>
+      <div class="guide-steps">
+        <div class="guide-step-item">
+          <span class="guide-num">01</span>
+          <div><strong>Pick a shop (or drop your POS CSV):</strong> Test Sora Bakehouse, Kampus Bento, or Tani Market — or upload your own daily sales CSV with 0 bytes sent to any server.</div>
+        </div>
+        <div class="guide-step-item">
+          <span class="guide-num">02</span>
+          <div><strong>Flip tomorrow’s weather &amp; check Delivery Margin X-Ray:</strong> Watch the 3D batch counter trim over-prep on rainy days and expose items losing money on 25–30% delivery apps.</div>
+        </div>
+        <div class="guide-step-item">
+          <span class="guide-num">03</span>
+          <div><strong>Rescue 6 PM leftovers in 1 click:</strong> Generate a floor-priced neighborhood clearance poster (.png) and WhatsApp broadcast with 0% middleman fees.</div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;">
+        <button id="btn-guide-close" type="button" class="btn-primary btn-sm">Start Exploring Takar →</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

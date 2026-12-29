@@ -1,0 +1,10 @@
+{
+  "name": "takar-local-shop-copilot",
+  "version": "1.0.0",
+  "description": "Takar — Local-first daily prep forecaster, delivery margin X-Ray, and closing-hour surplus rescue tool for independent neighborhood shops.",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/takar.test.mjs"
+  },
+  "license": "MIT"
+}
