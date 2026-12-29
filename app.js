@@ -312,7 +312,7 @@ function renderPrepAndBacktest(res) {
     ? `Trained strictly on Days 1–${res.trainDays} · Evaluated on unseen Days ${res.trainDays + 1}–${res.trainDays + res.testDays}`
     : "Upload at least 5 distinct daily dates per SKU to run chronological out-of-sample backtesting";
   $("bt-lift-pill").textContent = hasBt
-    ? `${fmtMoney(res.backtest.weeklyProfitLift, true)}/wk vs gut-feel`
+    ? `${fmtMoney(res.backtest.weeklyProfitLift, true)}/week vs gut-feel`
     : "Forecast active · Backtest pending";
 
   const btBody = $("bt-table-body");
@@ -349,7 +349,14 @@ function renderMargins(marginRes) {
   kpiBleed.textContent = String(marginRes.bleedingCount);
   kpiBleed.className = `stat-figure ${marginRes.bleedingCount > 0 ? "negative" : "positive"}`;
   $("kpi-comm-sub").textContent = `at ${appState.commissionPct}% app fee`;
-  $("sb-bleed-count").textContent = String(marginRes.bleedingCount);
+  const sbBleed = $("sb-bleed-count");
+  if (marginRes.bleedingCount > 0) {
+    sbBleed.textContent = `${marginRes.bleedingCount} loss`;
+    sbBleed.className = "sb-meta sb-meta-neg";
+  } else {
+    sbBleed.textContent = "12:00";
+    sbBleed.className = "sb-meta";
+  }
 
   document.querySelectorAll("#comm-presets .seg-btn").forEach((b) => {
     b.classList.toggle("active", Number(b.dataset.comm) === appState.commissionPct);

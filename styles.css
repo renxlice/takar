@@ -464,6 +464,11 @@ button, input, textarea {
   font-variant-numeric: tabular-nums;
 }
 
+.sb-meta-neg {
+  color: var(--negative);
+  font-weight: 500;
+}
+
 .sb-footer {
   margin-top: auto;
   padding: 12px 8px 4px;
