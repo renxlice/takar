@@ -8,8 +8,10 @@ import {
   analyzeDeliveryMargins,
   buildSurplusRescuePlan,
   exportPrepSheetCsv,
+  inspectPosCsvHeaders,
   parsePosCsv,
-  SAMPLE_CSV_TEMPLATE
+  SAMPLE_CSV_TEMPLATE,
+  SAMPLE_CSV_TEMPLATE_ID
 } from "./src/engine.js";
 import { ShelfVisualizer3D } from "./src/shelf3d.js";
 import { renderRescuePosterCanvas } from "./src/poster.js";
@@ -547,28 +549,117 @@ function downloadBlob(blob, filename) {
 
 let lastUploadedCsvFullText = "";
 let lastUploadedCsvPreview = "";
+let lastCsvLabel = "Uploaded local shop";
+let csvColumnOverrides = null;
 
-function handleCsvInput(rawText, label) {
-  const statusEl = $("csv-status");
+const MAPPER_FIELDS = [
+  { key: "item", label: "Item / Produk *" },
+  { key: "sold", label: "Sold / Terjual *" },
+  { key: "date", label: "Date / Tanggal" },
+  { key: "price", label: "Price / Harga" },
+  { key: "totalSales", label: "Total / Omzet" },
+  { key: "cost", label: "Cost / HPP" },
+  { key: "wasted", label: "Wasted / Sisa" },
+  { key: "weather", label: "Weather / Cuaca" }
+];
+
+function renderCsvColumnMapper(rawText, forceOpen = false) {
+  const bar = $("csv-detected-bar");
+  const panel = $("csv-mapper-panel");
+  const grid = $("csv-mapper-grid");
+  const sumEl = $("csv-detected-summary");
+  if (!bar || !panel || !grid || !sumEl) return null;
+
   try {
-    const parsed = parsePosCsv(rawText, label || "Uploaded local shop");
+    const info = inspectPosCsvHeaders(rawText);
+    const activeMap = { ...info.autoMap, ...(csvColumnOverrides || {}) };
+    const delimName = info.delim === ";" ? "semicolon" : info.delim === "\t" ? "tab" : "comma";
+    const parts = [];
+    if (activeMap.item >= 0) parts.push(`Item → "${info.headers[activeMap.item]}"`);
+    if (activeMap.sold >= 0) parts.push(`Sold → "${info.headers[activeMap.sold]}"`);
+    if (activeMap.date >= 0) parts.push(`Date → "${info.headers[activeMap.date]}"`);
+    if (activeMap.price >= 0) parts.push(`Price → "${info.headers[activeMap.price]}"`);
+    else if (activeMap.totalSales >= 0) parts.push(`Price → "${info.headers[activeMap.totalSales]} ÷ qty"`);
+    sumEl.textContent = parts.length
+      ? `Auto-mapped (${delimName}): ${parts.join(" · ")}`
+      : `Detected ${info.headers.length} columns (${delimName}) — pick Item & Sold below`;
+    bar.hidden = false;
+
+    grid.replaceChildren();
+    for (const f of MAPPER_FIELDS) {
+      const wrap = el("div", "mapper-field");
+      const lbl = el("label", "", f.label);
+      lbl.htmlFor = `map-col-${f.key}`;
+      const sel = document.createElement("select");
+      sel.id = `map-col-${f.key}`;
+      sel.className = "mapper-select";
+
+      const noneOpt = document.createElement("option");
+      noneOpt.value = "-1";
+      noneOpt.textContent = f.key === "item" || f.key === "sold" ? "— Select column —" : "Auto / None";
+      sel.appendChild(noneOpt);
+
+      info.headers.forEach((h, idx) => {
+        const opt = document.createElement("option");
+        opt.value = String(idx);
+        opt.textContent = h.slice(0, 28);
+        sel.appendChild(opt);
+      });
+      sel.value = String(activeMap[f.key] >= 0 ? activeMap[f.key] : -1);
+      sel.addEventListener("change", () => {
+        if (!csvColumnOverrides) csvColumnOverrides = { ...info.autoMap };
+        csvColumnOverrides[f.key] = Number(sel.value);
+        const taVal = $("csv-paste-input").value;
+        const payload = lastUploadedCsvFullText && taVal === lastUploadedCsvPreview ? lastUploadedCsvFullText : taVal;
+        handleCsvInput(payload, lastCsvLabel, true);
+      });
+      wrap.append(lbl, sel);
+      grid.appendChild(wrap);
+    }
+
+    if (forceOpen || activeMap.item < 0 || activeMap.sold < 0) {
+      panel.hidden = false;
+    }
+    return info;
+  } catch {
+    bar.hidden = true;
+    panel.hidden = true;
+    return null;
+  }
+}
+
+function handleCsvInput(rawText, label, keepOverrides = false) {
+  const statusEl = $("csv-status");
+  lastCsvLabel = label || "Uploaded local shop";
+  if (!keepOverrides) csvColumnOverrides = null;
+  renderCsvColumnMapper(rawText, false);
+  try {
+    const parsed = parsePosCsv(rawText, lastCsvLabel, csvColumnOverrides);
     appState.shop = parsed;
     appState.activeShopId = "custom";
     if (parsed.detectedCurrency === "IDR") {
       appState.currency = "IDR";
       $("btn-cur-idr").classList.add("active");
       $("btn-cur-usd").classList.remove("active");
+    } else {
+      appState.currency = "USD";
+      $("btn-cur-usd").classList.add("active");
+      $("btn-cur-idr").classList.remove("active");
     }
     initLeftoversFromShop(parsed);
     renderShopList();
     recomputeAndRenderAll();
     const ms = appState.lastForecast ? appState.lastForecast.elapsedMs : 0;
     const curNote = parsed.detectedCurrency === "IDR" ? " · IDR detected" : "";
+    const aggNote = parsed.parseMeta && parsed.parseMeta.aggregated
+      ? ` · grouped ${parsed.parseMeta.rawRowCount} receipts`
+      : "";
     statusEl.style.color = "var(--positive)";
-    statusEl.textContent = `Loaded ${parsed.skus.length} SKUs (${parsed.rows.length} rows) locally in ${ms} ms${curNote} — 0 bytes uploaded`;
+    statusEl.textContent = `Loaded ${parsed.skus.length} SKUs (${parsed.rows.length} daily rows${aggNote}) in ${ms} ms${curNote} — 0 bytes uploaded`;
     if (appState.activeView === "proof") setActiveView("prep", false);
     showToast(`Trained on ${parsed.skus.length} SKUs in ${ms} ms`);
   } catch (err) {
+    renderCsvColumnMapper(rawText, true);
     statusEl.style.color = "var(--negative)";
     statusEl.textContent = err.message || "Could not parse CSV";
   }
@@ -751,7 +842,19 @@ function wireEvents() {
     lastUploadedCsvFullText = "";
     lastUploadedCsvPreview = "";
     $("csv-paste-input").value = SAMPLE_CSV_TEMPLATE;
-    handleCsvInput(SAMPLE_CSV_TEMPLATE, "Sample bakery CSV");
+    handleCsvInput(SAMPLE_CSV_TEMPLATE, "Sample Bakery CSV");
+  });
+
+  $("btn-load-sample-csv-id").addEventListener("click", () => {
+    lastUploadedCsvFullText = "";
+    lastUploadedCsvPreview = "";
+    $("csv-paste-input").value = SAMPLE_CSV_TEMPLATE_ID;
+    handleCsvInput(SAMPLE_CSV_TEMPLATE_ID, "Kedai Kopi & Roti Nusantara");
+  });
+
+  $("btn-toggle-mapper").addEventListener("click", () => {
+    const panel = $("csv-mapper-panel");
+    if (panel) panel.hidden = !panel.hidden;
   });
 
   $("btn-download-template-csv").addEventListener("click", () => {
@@ -759,10 +862,15 @@ function wireEvents() {
     showToast("Downloaded template CSV");
   });
 
+  $("csv-paste-input").addEventListener("input", () => {
+    csvColumnOverrides = null;
+    lastCsvLabel = "Pasted shop CSV";
+  });
+
   $("btn-run-csv").addEventListener("click", () => {
     const taVal = $("csv-paste-input").value;
     const payload = lastUploadedCsvFullText && taVal === lastUploadedCsvPreview ? lastUploadedCsvFullText : taVal;
-    handleCsvInput(payload, "Uploaded shop CSV");
+    handleCsvInput(payload, lastCsvLabel, Boolean(csvColumnOverrides));
   });
 
   function recomputeMarginsOnly() {

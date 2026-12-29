@@ -130,27 +130,38 @@
             </div>
           </div>
 
-          <!-- PRIVATE POS CSV DRAWER (OPENS ON DEMAND) -->
+          <!-- PRIVATE POS CSV DRAWER (TEMPLATE-FREE, MULTI-POS, EN & ID) -->
           <div id="csv-drawer" class="csv-drawer" aria-label="Private local CSV importer">
             <div class="card-top">
-              <h3 class="card-title">Load your shop’s POS sales CSV</h3>
+              <div>
+                <h3 class="card-title">Load any POS sales CSV (no fixed template required)</h3>
+                <div class="card-meta" style="margin-top:3px;white-space:normal;">Accepts Moka, Majoo, Kasir Pintar, Square, Toast, or Excel/Sheets in English or Bahasa Indonesia · Only Item &amp; Sold are required</div>
+              </div>
               <button id="btn-close-csv" type="button" class="btn-ghost-xs">Close</button>
             </div>
             <div class="csv-grid">
               <div>
-                <input id="csv-file-input" type="file" accept=".csv,.txt" style="display:none;" />
+                <input id="csv-file-input" type="file" accept=".csv,.tsv,.txt" style="display:none;" />
                 <div id="csv-dropzone" class="dropzone" tabindex="0" role="button" aria-label="Select local CSV file">
-                  <div style="font-size:14px;font-weight:500;margin-bottom:4px;">Drop a local .csv file or click to browse</div>
-                  <div style="font-size:12px;color:var(--text-muted);">Detects date, item, sold, wasted, price, cost, weather, event · 5 MB cap · Never uploaded</div>
+                  <div style="font-size:14px;font-weight:500;margin-bottom:4px;">Drop any .csv / .tsv file or click to browse</div>
+                  <div style="font-size:12px;color:var(--text-muted);line-height:1.45;">Auto-skips report titles, aggregates receipts by date, detects comma / semicolon / tab &amp; USD / Rp (IDR) · 5 MB cap · 0 bytes uploaded</div>
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
-                  <button id="btn-load-sample-csv" type="button" class="btn-secondary btn-compact">Paste sample CSV</button>
+                  <button id="btn-load-sample-csv" type="button" class="btn-secondary btn-compact">Sample EN CSV</button>
+                  <button id="btn-load-sample-csv-id" type="button" class="btn-secondary btn-compact">Contoh POS ID (Rp)</button>
                   <button id="btn-download-template-csv" type="button" class="btn-ghost-xs" style="height:36px;padding:0 12px;">Download template</button>
                 </div>
               </div>
               <div>
-                <label for="csv-paste-input" class="ctrl-label" style="display:block;margin-bottom:8px;">Or paste rows directly</label>
-                <textarea id="csv-paste-input" class="csv-textarea" placeholder="date,item,sold,wasted,price,cost,weather,event&#10;2026-12-01,Butter Croissant,41,8,4.50,1.45,sunny,normal"></textarea>
+                <label for="csv-paste-input" class="ctrl-label" style="display:block;margin-bottom:8px;">Or paste rows directly from Excel, Google Sheets, or any POS</label>
+                <textarea id="csv-paste-input" class="csv-textarea" placeholder="Works with any column names (EN or ID), e.g.:&#10;Tanggal;Nama Produk;Terjual;Harga Satuan&#10;01 Des 2026;Croissant Mentega;44;Rp 28.000"></textarea>
+                <div id="csv-detected-bar" class="csv-detected-bar" hidden>
+                  <span id="csv-detected-summary" class="csv-detected-text"></span>
+                  <button id="btn-toggle-mapper" type="button" class="btn-ghost-xs">Adjust columns</button>
+                </div>
+                <div id="csv-mapper-panel" class="csv-mapper-panel" hidden>
+                  <div class="csv-mapper-grid" id="csv-mapper-grid"></div>
+                </div>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;flex-wrap:wrap;">
                   <div id="csv-status" class="csv-status" role="status" aria-live="polite"></div>
                   <button id="btn-run-csv" type="button" class="btn-primary btn-compact">Train forecaster</button>

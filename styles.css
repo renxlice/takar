@@ -689,6 +689,75 @@ button, input, textarea {
   min-height: 20px;
 }
 
+.csv-detected-bar {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-deep);
+  border: 1px solid var(--hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.csv-detected-bar[hidden],
+.csv-mapper-panel[hidden] {
+  display: none;
+}
+
+.csv-detected-text {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+
+.csv-mapper-panel {
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bg-deep);
+  border: 1px solid var(--hairline-strong);
+}
+
+.csv-mapper-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mapper-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mapper-field label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.mapper-select {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  min-width: 0;
+  width: 100%;
+}
+
+@media (max-width: 720px) {
+  .csv-mapper-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* === VIEWS === */
 .view-pane {
   display: none;

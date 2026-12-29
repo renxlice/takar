@@ -892,10 +892,74 @@ export function exportPrepSheetCsv(forecastResult) {
 }
 
 /**
- * Hardened client-side POS CSV parser (Square / Moka / Toast / custom CSV)
- * Enforces 5 MB size cap, rejects binary headers (PDF/ZIP/EXE/PNG), auto-detects columns.
+ * Hardened, template-free client-side POS CSV parser
+ * Works with Square, Toast, Moka POS, Majoo, Kasir Pintar, Qasir, and custom Excel/Sheets CSVs
+ * in both English and Bahasa Indonesia — only Item and Sold columns are strictly required.
  */
-export function parsePosCsv(rawText, shopName = "Uploaded Local Shop") {
+const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype", "valueof", "tostring"]);
+
+const COL_PATTERNS = {
+  date: ["tanggal", "tgl", "waktu", "date", "orderdate", "businessdate", "hari", "createdat", "timestamp", "day"],
+  item: ["namaproduk", "namamenu", "namaitem", "namabarang", "itemname", "productname", "menuname", "produk", "menu", "barang", "varian", "item", "product", "sku", "nama", "description", "keterangan"],
+  sold: ["jumlahterjual", "totalterjual", "itemssold", "netquantity", "qtysold", "terjual", "jumlah", "jml", "quantity", "qty", "sold", "demand", "units", "unit", "porsi", "pcs", "laku"],
+  wasted: ["tidakterjual", "takterjual", "terbuang", "wasted", "waste", "unsold", "spoilage", "spoil", "sisa", "buang", "basi", "rusak", "leftover", "retur"],
+  price: ["hargasatuan", "hargajual", "unitprice", "retailprice", "harga", "price", "retail", "rate"],
+  totalSales: ["totalpenjualan", "grosssales", "netsales", "subtotal", "omzet", "pendapatan", "penjualan", "totalharga", "totalsales", "revenue", "amount"],
+  cost: ["hargapokok", "biayabahan", "unitcost", "hpp", "modal", "cogs", "cost", "biaya"],
+  weather: ["cuaca", "hujan", "weather", "rain", "kondisi"],
+  event: ["acara", "event", "promo", "holiday", "libur", "momen", "catatan"]
+};
+
+function detectCsvDelimiter(line) {
+  const counts = { ",": 0, ";": 0, "\t": 0 };
+  let inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') inQ = !inQ;
+    else if (!inQ && ch in counts) counts[ch]++;
+  }
+  if (counts[";"] > counts[","] && counts[";"] >= counts["\t"]) return ";";
+  if (counts["\t"] > counts[","] && counts["\t"] > counts[";"]) return "\t";
+  return ",";
+}
+
+function splitCsvRow(line, delim) {
+  const out = [];
+  let cur = "";
+  let inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+      else inQ = !inQ;
+    } else if (ch === delim && !inQ) {
+      out.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+function matchColumnIdx(normHeaders, patterns, usedIndices) {
+  for (const p of patterns) {
+    const idx = normHeaders.findIndex((h, i) => !usedIndices.has(i) && h === p);
+    if (idx >= 0) return idx;
+  }
+  for (const p of patterns) {
+    const idx = normHeaders.findIndex((h, i) => !usedIndices.has(i) && h.includes(p));
+    if (idx >= 0) return idx;
+  }
+  return -1;
+}
+
+/**
+ * Scans top lines to locate the real header row (skipping POS report titles),
+ * returning detected headers + suggested column indices for the interactive UI mapper.
+ */
+export function inspectPosCsvHeaders(rawText) {
   const raw = String(rawText || "");
   if (raw.length === 0) throw new Error("CSV file is empty.");
   if (raw.length > 5 * 1024 * 1024) throw new Error("CSV exceeds 5 MB local safety limit.");
@@ -903,135 +967,211 @@ export function parsePosCsv(rawText, shopName = "Uploaded Local Shop") {
     throw new Error("Binary file rejected. Please upload a plain-text .csv sales export.");
   }
 
-  // Strip UTF-8 BOM from Excel exports
   const text = raw.replace(/^\uFEFF/, "");
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (lines.length < 6) {
-    throw new Error("Need at least a header row plus 5 daily sales rows to train the local forecaster.");
+  if (lines.length < 2) {
+    throw new Error("Need at least a header row plus sales rows to parse.");
   }
 
-  // Auto-detect CSV delimiter (comma, semicolon for ID/EU Excel, or tab for clipboard TSV)
-  const detectDelimiter = (headerLine) => {
-    const counts = { ",": 0, ";": 0, "\t": 0 };
-    let inQ = false;
-    for (let i = 0; i < headerLine.length; i++) {
-      const ch = headerLine[i];
-      if (ch === '"') inQ = !inQ;
-      else if (!inQ && ch in counts) counts[ch]++;
-    }
-    if (counts[";"] > counts[","] && counts[";"] >= counts["\t"]) return ";";
-    if (counts["\t"] > counts[","] && counts["\t"] > counts[";"]) return "\t";
-    return ",";
-  };
-  const delim = detectDelimiter(lines[0]);
+  let bestHeaderIdx = 0;
+  let bestScore = -1;
+  let bestDelim = ",";
+  let bestRawHeaders = [];
+  let bestAutoMap = {};
 
-  const splitCsvLine = (line) => {
-    const out = [];
-    let cur = "";
-    let inQ = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') {
-        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
-        else inQ = !inQ;
-      } else if (ch === delim && !inQ) {
-        out.push(cur.trim());
-        cur = "";
-      } else {
-        cur += ch;
+  const scanLimit = Math.min(10, lines.length - 1);
+  for (let i = 0; i < scanLimit; i++) {
+    const delim = detectCsvDelimiter(lines[i]);
+    const rawCols = splitCsvRow(lines[i], delim);
+    if (rawCols.length < 2) continue;
+    const norm = rawCols.map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ""));
+    const used = new Set();
+    const map = {};
+    let score = 0;
+    for (const key of ["item", "sold", "date", "wasted", "price", "totalSales", "cost", "weather", "event"]) {
+      const idx = matchColumnIdx(norm, COL_PATTERNS[key], used);
+      map[key] = idx;
+      if (idx >= 0) {
+        used.add(idx);
+        score += key === "item" || key === "sold" ? 4 : 1;
       }
     }
-    out.push(cur.trim());
-    return out;
+    if (score > bestScore) {
+      bestScore = score;
+      bestHeaderIdx = i;
+      bestDelim = delim;
+      bestRawHeaders = rawCols.map((c, idx) => c.replace(/[\u0000-\u001F\u007F]/g, " ").trim() || `Column ${idx + 1}`);
+      bestAutoMap = map;
+    }
+  }
+
+  return {
+    lines,
+    headerIdx: bestHeaderIdx,
+    delim: bestDelim,
+    headers: bestRawHeaders,
+    autoMap: bestAutoMap
+  };
+}
+
+const MONTH_NAME_MAP = {
+  jan: 1, januari: 1, january: 1,
+  feb: 2, februari: 2, february: 2,
+  mar: 3, maret: 3, march: 3,
+  apr: 4, april: 4,
+  mei: 5, may: 5,
+  jun: 6, juni: 6, june: 6,
+  jul: 7, juli: 7, july: 7,
+  agu: 8, agt: 8, agustus: 8, aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  okt: 10, oktober: 10, oct: 10, october: 10,
+  nov: 11, november: 11,
+  des: 12, desember: 12, dec: 12, december: 12
+};
+
+export function parsePosCsv(rawText, shopName = "Uploaded Local Shop", columnOverrides = null) {
+  const info = inspectPosCsvHeaders(rawText);
+  const { lines, headerIdx, delim, headers, autoMap } = info;
+  const dataLines = lines.slice(headerIdx + 1);
+  if (dataLines.length < 5) {
+    throw new Error("Need at least 5 sales rows after the header to train the local forecaster.");
+  }
+
+  const pickCol = (key) => {
+    if (columnOverrides && Number.isInteger(columnOverrides[key])) {
+      const ov = columnOverrides[key];
+      return ov >= 0 && ov < headers.length ? ov : -1;
+    }
+    return autoMap[key] ?? -1;
   };
 
-  // Normalize common POS date formats (YYYY-MM-DD, YYYY/MM/DD, DD/MM/YYYY, MM/DD/YYYY) to ISO YYYY-MM-DD
+  const iDate = pickCol("date");
+  const iItem = pickCol("item");
+  const iSold = pickCol("sold");
+  const iWasted = pickCol("wasted");
+  const iPrice = pickCol("price");
+  const iTotalSales = pickCol("totalSales");
+  const iCost = pickCol("cost");
+  const iWeather = pickCol("weather");
+  const iEvent = pickCol("event");
+
+  if (iItem < 0 || iSold < 0) {
+    throw new Error("Could not auto-detect Item and Sold columns. Use 'Adjust columns' below to map your Item and Quantity headers.");
+  }
+
   const normalizeIsoDate = (val, rowIdx) => {
-    const s = String(val || "").trim().split(/[ T]/)[0];
+    const rawStr = String(val || "").trim();
+    const s = rawStr.split(/[ T]/)[0];
     const iso = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
     if (iso) {
       return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
     }
-    const dmy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+    const dmy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
     if (dmy) {
       const a = Number(dmy[1]);
       const b = Number(dmy[2]);
-      const y = dmy[3];
-      // If first number > 12 it is definitely DD/MM/YYYY; if second > 12 it is MM/DD/YYYY; default DD/MM/YYYY
+      const y = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
       const day = a > 12 ? a : b > 12 ? b : a;
       const mon = a > 12 ? b : b > 12 ? a : b;
       if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
         return `${y}-${String(mon).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
       }
     }
-    return `2026-12-${String(1 + ((rowIdx - 1) % 28)).padStart(2, "0")}`;
+    const namedDmy = rawStr.toLowerCase().match(/^(\d{1,2})[\s\-/.]+([a-z]+)[\s\-/.,]+(\d{4})/);
+    if (namedDmy && MONTH_NAME_MAP[namedDmy[2]]) {
+      return `${namedDmy[3]}-${String(MONTH_NAME_MAP[namedDmy[2]]).padStart(2, "0")}-${namedDmy[1].padStart(2, "0")}`;
+    }
+    const namedMdy = rawStr.toLowerCase().match(/^([a-z]+)[\s\-/.]+(\d{1,2}),?[\s\-/.]+(\d{4})/);
+    if (namedMdy && MONTH_NAME_MAP[namedMdy[1]]) {
+      return `${namedMdy[3]}-${String(MONTH_NAME_MAP[namedMdy[1]]).padStart(2, "0")}-${namedMdy[2].padStart(2, "0")}`;
+    }
+    return `2026-12-${String(1 + (rowIdx % 28)).padStart(2, "0")}`;
   };
 
-  // Parse numeric money/count cell safely (supports "Rp 28.000", "$4.50", "4,50", "1,250.50")
   const parseNumCell = (val, fallback = NaN) => {
     let s = String(val || "").trim().replace(/[^0-9.,\-]/g, "");
     if (!s) return fallback;
-    // Indonesian/EU thousands separator pattern like "28.000" or "1.250.000"
     if (/^\d{1,3}(\.\d{3})+$/.test(s)) {
       s = s.replace(/\./g, "");
+    } else if (/^\d{1,3}(,\d{3})+$/.test(s)) {
+      s = s.replace(/,/g, "");
     } else if (/^\d+,\d{1,2}$/.test(s)) {
-      // EU/ID decimal comma like "4,50"
       s = s.replace(",", ".");
     } else {
-      // Standard US thousands comma like "1,250.50"
       s = s.replace(/,/g, "");
     }
     const n = Number(s);
     return Number.isFinite(n) ? n : fallback;
   };
 
-  const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z0-9_]/g, ""));
-  const findCol = (patterns) => headers.findIndex((h) => patterns.some((p) => h.includes(p)));
-
-  const iDate = findCol(["date", "tanggal", "tgl", "day"]);
-  const iItem = findCol(["item", "sku", "product", "menu", "produk", "nama"]);
-  const iSold = findCol(["sold", "qty", "quantity", "demand", "terjual", "units"]);
-  const iWasted = findCol(["waste", "unsold", "spoil", "sisa", "leftover"]);
-  const iPrice = findCol(["price", "harga", "retail"]);
-  const iCost = findCol(["cost", "cogs", "hpp", "modal"]);
-  const iWeather = findCol(["weather", "rain", "cuaca", "hujan"]);
-  const iEvent = findCol(["event", "promo", "holiday", "acara"]);
-
-  if (iItem < 0 || iSold < 0) {
-    throw new Error("CSV must include at least 'item' (or product/menu) and 'sold' (or qty/demand) columns.");
-  }
-
-  const parsedRaw = [];
+  // Automatically aggregate receipt/transaction-level rows by (date, skuId)
+  const dailyBuckets = new Map();
   const uniqueDates = new Set();
-  const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype", "valueof", "tostring"]);
+  let rawRowCount = 0;
 
-  for (let r = 1; r < Math.min(lines.length, 10000); r++) {
-    const cols = splitCsvLine(lines[r]);
+  for (let r = 0; r < Math.min(dataLines.length, 15000); r++) {
+    const cols = splitCsvRow(dataLines[r], delim);
     const item = String(cols[iItem] || "").replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, 64);
     const sold = parseNumCell(cols[iSold], NaN);
-    if (!item || !Number.isFinite(sold) || sold < 0 || sold > 50000) continue;
+    if (!item || /^total\b|^grand total\b|^subtotal\b/i.test(item)) continue;
+    if (!Number.isFinite(sold) || sold < 0 || sold > 50000) continue;
 
+    rawRowCount += 1;
     const dateStr = iDate >= 0 && cols[iDate] ? normalizeIsoDate(cols[iDate], r) : normalizeIsoDate("", r);
-    const wastedVal = iWasted >= 0 ? Math.max(0, parseNumCell(cols[iWasted], 0)) : Math.round(sold * 0.12);
-    const wasted = Math.min(50000, wastedVal);
-    const rawPrice = iPrice >= 0 ? parseNumCell(cols[iPrice], NaN) : NaN;
+    const wastedVal = iWasted >= 0 ? Math.max(0, parseNumCell(cols[iWasted], 0)) : NaN;
+    let rawPrice = iPrice >= 0 ? parseNumCell(cols[iPrice], NaN) : NaN;
+    if (!Number.isFinite(rawPrice) && iTotalSales >= 0 && sold > 0) {
+      const tot = parseNumCell(cols[iTotalSales], NaN);
+      if (Number.isFinite(tot) && tot > 0) rawPrice = tot / sold;
+    }
     const rawCost = iCost >= 0 ? parseNumCell(cols[iCost], NaN) : NaN;
     const wRaw = iWeather >= 0 ? String(cols[iWeather] || "").toLowerCase() : "";
-    const rainIndex = /storm|heavy|lebat|badai/.test(wRaw) ? 1.0 : /rain|hujan/.test(wRaw) ? 0.72 : /cloud|mendung|berawan/.test(wRaw) ? 0.3 : 0.0;
+    const rainIndex = /storm|heavy|lebat|badai|deras/.test(wRaw) ? 1.0 : /rain|hujan|gerimis/.test(wRaw) ? 0.72 : /cloud|mendung|berawan|overcast/.test(wRaw) ? 0.3 : 0.0;
     const eRaw = iEvent >= 0 ? String(cols[iEvent] || "").toLowerCase() : "";
-    const eventBoost = /holiday|market|libur|bazar/.test(eRaw) ? 1.0 : /event|campus|acara|promo/.test(eRaw) ? 0.85 : /payday|gajian/.test(eRaw) ? 0.45 : 0.0;
+    const eventBoost = /holiday|market|libur|bazar|tanggal merah|weekend/.test(eRaw) ? 1.0 : /event|campus|acara|promo|diskon|kampus|ramai/.test(eRaw) ? 0.85 : /payday|gajian/.test(eRaw) ? 0.45 : 0.0;
 
     uniqueDates.add(dateStr);
-    let skuId = item.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `sku-${r}`;
+    let skuId = item.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `sku-${r + 1}`;
     if (RESERVED_KEYS.has(skuId)) skuId = `item-${skuId}`;
-    parsedRaw.push({ dateStr, skuId, item, sold: Math.round(sold), wasted: Math.round(wasted), rawPrice, rawCost, rainIndex, eventBoost });
+
+    const bucketKey = `${dateStr}::${skuId}`;
+    if (!dailyBuckets.has(bucketKey)) {
+      dailyBuckets.set(bucketKey, {
+        dateStr,
+        skuId,
+        item,
+        sold,
+        wasted: Number.isFinite(wastedVal) ? wastedVal : NaN,
+        rawPrice,
+        rawCost,
+        rainIndex,
+        eventBoost,
+        txCount: 1
+      });
+    } else {
+      const b = dailyBuckets.get(bucketKey);
+      b.sold = Math.min(50000, b.sold + sold);
+      if (Number.isFinite(wastedVal)) {
+        b.wasted = Number.isFinite(b.wasted) ? Math.min(50000, b.wasted + wastedVal) : wastedVal;
+      }
+      if (Number.isFinite(rawPrice) && rawPrice > 0) b.rawPrice = rawPrice;
+      if (Number.isFinite(rawCost) && rawCost > 0) b.rawCost = rawCost;
+      b.rainIndex = Math.max(b.rainIndex, rainIndex);
+      b.eventBoost = Math.max(b.eventBoost, eventBoost);
+      b.txCount += 1;
+    }
   }
 
-  if (parsedRaw.length < 5) {
-    throw new Error("Could not extract at least 5 valid sales rows. Check numeric formatting in your CSV.");
+  const parsedRaw = Array.from(dailyBuckets.values()).map((b) => ({
+    ...b,
+    sold: Math.round(b.sold),
+    wasted: Math.round(Number.isFinite(b.wasted) ? b.wasted : b.sold * 0.12)
+  }));
+
+  if (rawRowCount < 5 || parsedRaw.length === 0) {
+    throw new Error("Could not extract at least 5 valid sales rows. Check numeric formatting or adjust column mapping.");
   }
 
-  // Auto-detect IDR vs USD scale so Indonesian POS exports (e.g. Rp 28.000) never get misread as $10,000 USD
   const validPrices = parsedRaw.map((p) => p.rawPrice).filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
   const medianRawPrice = validPrices.length > 0 ? validPrices[Math.floor(validPrices.length / 2)] : 6.0;
   const isIdrScale = medianRawPrice >= 1000;
@@ -1067,7 +1207,7 @@ export function parsePosCsv(rawText, shopName = "Uploaded Local Shop") {
       const existing = skuMap.get(p.skuId);
       existing.price = p.price;
       existing.cost = p.cost;
-      existing.salvage = +(p.cost * 0.1).toFixed(4);
+      existing.salvage = +(p.cost * 0.1).toFixed(6);
       const acc = skuWasteAcc.get(p.skuId);
       acc.sum += p.wasted;
       acc.count += 1;
@@ -1086,7 +1226,7 @@ export function parsePosCsv(rawText, shopName = "Uploaded Local Shop") {
     const dayIdx = dateToIdx.get(p.dateStr) || 0;
     const dt = new Date(p.dateStr + "T00:00:00Z");
     const jsDay = Number.isNaN(dt.getTime()) ? (dayIdx % 7) : dt.getUTCDay();
-    const dow = jsDay === 0 ? 6 : jsDay - 1; // 0=Mon..6=Sun
+    const dow = jsDay === 0 ? 6 : jsDay - 1;
     const sku = skuMap.get(p.skuId);
     return {
       dayIdx,
@@ -1110,6 +1250,7 @@ export function parsePosCsv(rawText, shopName = "Uploaded Local Shop") {
     };
   });
 
+  const aggregated = rawRowCount > parsedRaw.length;
   return {
     id: "custom-csv",
     name: shopName.slice(0, 60),
@@ -1119,14 +1260,53 @@ export function parsePosCsv(rawText, shopName = "Uploaded Local Shop") {
     detectedCurrency: isIdrScale ? "IDR" : "USD",
     fxIdr,
     defaultCommission: 0.25,
-    defaultPaymentFee: isIdrScale ? +(2000 / fxIdr).toFixed(4) : 0.30,
+    defaultPaymentFee: isIdrScale ? +(2000 / fxIdr).toFixed(6) : 0.30,
     pickupWindow: "6:00 PM – 7:30 PM",
     baselineWasteNote: "Trained directly on your uploaded local sales CSV without leaving this browser.",
     skus: Array.from(skuMap.values()).slice(0, 12),
     rows,
-    isCustom: true
+    isCustom: true,
+    parseMeta: {
+      delim,
+      headerIdx,
+      rawRowCount,
+      dailyRowCount: parsedRaw.length,
+      aggregated,
+      inferredPriceFromTotal: iPrice < 0 && iTotalSales >= 0,
+      mappedColumns: {
+        date: iDate >= 0 ? headers[iDate] : null,
+        item: headers[iItem],
+        sold: headers[iSold],
+        wasted: iWasted >= 0 ? headers[iWasted] : null,
+        price: iPrice >= 0 ? headers[iPrice] : iTotalSales >= 0 ? `${headers[iTotalSales]} ÷ qty` : null,
+        cost: iCost >= 0 ? headers[iCost] : null,
+        weather: iWeather >= 0 ? headers[iWeather] : null,
+        event: iEvent >= 0 ? headers[iEvent] : null
+      }
+    }
   };
 }
+
+export const SAMPLE_CSV_TEMPLATE_ID = [
+  "Laporan Penjualan Harian - Kedai Kopi & Roti Nusantara",
+  "Tanggal;Nama Produk;Jumlah Terjual;Sisa;Harga Satuan;HPP;Cuaca;Acara",
+  "01 Des 2026;Croissant Mentega;44;7;Rp 28.000;Rp 11.000;cerah;normal",
+  "02 Des 2026;Croissant Mentega;24;16;Rp 28.000;Rp 11.000;hujan;normal",
+  "03 Des 2026;Croissant Mentega;41;6;Rp 28.000;Rp 11.000;mendung;normal",
+  "04 Des 2026;Croissant Mentega;58;2;Rp 28.000;Rp 11.000;cerah;gajian",
+  "05 Des 2026;Croissant Mentega;68;3;Rp 28.000;Rp 11.000;cerah;libur",
+  "06 Des 2026;Croissant Mentega;60;4;Rp 28.000;Rp 11.000;mendung;normal",
+  "07 Des 2026;Croissant Mentega;39;9;Rp 28.000;Rp 11.000;cerah;normal",
+  "08 Des 2026;Croissant Mentega;21;18;Rp 28.000;Rp 11.000;badai;normal",
+  "01 Des 2026;Es Kopi Susu Aren;62;5;Rp 22.000;Rp 8.500;cerah;normal",
+  "02 Des 2026;Es Kopi Susu Aren;34;14;Rp 22.000;Rp 8.500;hujan;normal",
+  "03 Des 2026;Es Kopi Susu Aren;55;6;Rp 22.000;Rp 8.500;mendung;normal",
+  "04 Des 2026;Es Kopi Susu Aren;79;2;Rp 22.000;Rp 8.500;cerah;gajian",
+  "05 Des 2026;Es Kopi Susu Aren;86;3;Rp 22.000;Rp 8.500;cerah;libur",
+  "06 Des 2026;Es Kopi Susu Aren;75;4;Rp 22.000;Rp 8.500;mendung;normal",
+  "07 Des 2026;Es Kopi Susu Aren;58;8;Rp 22.000;Rp 8.500;cerah;normal",
+  "08 Des 2026;Es Kopi Susu Aren;30;17;Rp 22.000;Rp 8.500;badai;normal"
+].join("\n");
 
 export const SAMPLE_CSV_TEMPLATE = [
   "date,item,sold,wasted,price,cost,weather,event",

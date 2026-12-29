@@ -11,6 +11,8 @@ import {
   csvSafeCell,
   exportPrepSheetCsv,
   SAMPLE_CSV_TEMPLATE,
+  SAMPLE_CSV_TEMPLATE_ID,
+  inspectPosCsvHeaders,
   normInv,
   computeNewsvendorBatch
 } from "../src/engine.js";
@@ -115,6 +117,50 @@ const soupRain = runShopForecastAndBacktest(hotSoupShop, { dow: 1, weatherId: "s
 assert.ok(coldRain.weights.rain < -25 && coldSunny.optimalQ > coldRain.optimalQ + 25, "Ridge ML must learn negative rain slope for iced drinks");
 assert.ok(soupRain.weights.rain > 25 && soupRain.optimalQ > soupSunny.optimalQ + 25, "Ridge ML must learn positive rain slope for hot soup");
 console.log(`PASS Genuine Ridge ML Proof: Iced Tea rain_w=${coldRain.weights.rain} (Sunny ${coldSunny.optimalQ} vs Storm ${coldRain.optimalQ}) | Hot Ramen rain_w=+${soupRain.weights.rain} (Sunny ${soupSunny.optimalQ} vs Storm ${soupRain.optimalQ})`);
+
+// 6d. Indonesian report banner + Indonesian month names ("01 Des 2026") + Rp prefix (SAMPLE_CSV_TEMPLATE_ID)
+const idTemplateShop = parsePosCsv(SAMPLE_CSV_TEMPLATE_ID, "Kedai Nusantara");
+assert.equal(idTemplateShop.parseMeta.headerIdx, 1, "Must auto-skip row-0 report title banner");
+assert.equal(idTemplateShop.detectedCurrency, "IDR");
+assert.equal(idTemplateShop.skus.length, 2);
+assert.equal(idTemplateShop.rows.length, 16);
+assert.equal(idTemplateShop.rows[0].date, "2026-12-01", "Must parse '01 Des 2026' to 2026-12-01");
+
+// 6e. Raw receipt-level POS export (multiple receipts per day, only Date + Item + Qty + Omzet, plus Grand Total footer)
+const receiptPosCsv = [
+  "Laporan Kasir Moka / Majoo - Desember 2026",
+  "Waktu,Nama Barang,Jml,Omzet",
+  "01/12/2026 08:15,Nasi Katsu,3,Rp 90.000",
+  "01/12/2026 12:30,Nasi Katsu,5,Rp 150.000",
+  "02/12/2026 09:00,Nasi Katsu,4,Rp 120.000",
+  "03/12/2026 11:20,Nasi Katsu,6,Rp 180.000",
+  "04/12/2026 13:10,Nasi Katsu,7,Rp 210.000",
+  "05/12/2026 12:05,Nasi Katsu,9,Rp 270.000",
+  "Grand Total,,34,Rp 1.020.000"
+].join("\n");
+const receiptShop = parsePosCsv(receiptPosCsv, "Warung Katsu");
+assert.equal(receiptShop.parseMeta.aggregated, true, "Must aggregate multiple same-day receipts");
+assert.equal(receiptShop.parseMeta.inferredPriceFromTotal, true, "Must infer unit price from Omzet / Jml");
+assert.equal(receiptShop.rows.length, 5, "Must group 6 receipts across 5 dates into 5 daily rows and ignore Grand Total");
+assert.equal(receiptShop.rows[0].demand, 8, "Day 1 must aggregate 3 + 5 = 8 units");
+assert.ok(Math.abs(receiptShop.skus[0].price * receiptShop.fxIdr - 30000) < 5, "Unit price must be Rp 30.000 (90.000 / 3)");
+
+// 6f. Arbitrary unrecognized column names resolved via interactive columnOverrides (zero template dependency)
+const weirdHeadersCsv = [
+  "Kolom_A,Kolom_B,Kolom_C,Kolom_D",
+  "2026-12-01,Donat Gula,30,15000",
+  "2026-12-02,Donat Gula,25,15000",
+  "2026-12-03,Donat Gula,35,15000",
+  "2026-12-04,Donat Gula,42,15000",
+  "2026-12-05,Donat Gula,48,15000"
+].join("\n");
+const inspected = inspectPosCsvHeaders(weirdHeadersCsv);
+assert.equal(inspected.headers.length, 4);
+assert.throws(() => parsePosCsv(weirdHeadersCsv, "Weird"), /Adjust columns/);
+const mappedShop = parsePosCsv(weirdHeadersCsv, "Custom Mapped", { date: 0, item: 1, sold: 2, price: 3 });
+assert.equal(mappedShop.skus[0].name, "Donat Gula");
+assert.equal(mappedShop.detectedCurrency, "IDR");
+console.log("PASS Template-free POS CSV (ID banner/months, receipt aggregation, Omzet price inference, arbitrary column mapper)");
 
 assert.throws(() => parsePosCsv("%PDF-1.7\nfake binary"), /Binary file rejected/);
 assert.throws(() => parsePosCsv("PK\x03\x04zippayload"), /Binary file rejected/);
