@@ -1,15 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="#1A1614"/>
-  <!-- Subtle Batik Kawung balance mark + Precision Artisan Measuring Vessel -->
-  <circle cx="64" cy="64" r="42" stroke="#362F2B" stroke-width="2" stroke-dasharray="4 6"/>
-  <!-- Balanced scale beam / artisan measure T -->
-  <path d="M30 42H98" stroke="#F6F2EA" stroke-width="9" stroke-linecap="round"/>
-  <path d="M64 42V92" stroke="#F6F2EA" stroke-width="9" stroke-linecap="round"/>
-  <!-- Calibration tick marks on right stem -->
-  <path d="M74 58H86" stroke="#B84A24" stroke-width="6.5" stroke-linecap="round"/>
-  <path d="M74 72H92" stroke="#2F7D5B" stroke-width="6.5" stroke-linecap="round"/>
-  <path d="M74 86H82" stroke="#C7BEB0" stroke-width="6.5" stroke-linecap="round"/>
-  <!-- Golden craft equilibrium dot -->
-  <circle cx="42" cy="70" r="10" fill="#B84A24"/>
-  <circle cx="42" cy="70" r="4" fill="#F6F2EA"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#27231f"/>
+  <path d="M16 18H48V24H35V49H29V24H16V18Z" fill="#efe9de"/>
+  <rect x="39" y="29" width="10" height="4" rx="2" fill="#d98a36"/>
+  <rect x="39" y="36" width="7" height="4" rx="2" fill="#4cc38a"/>
+  <rect x="39" y="43" width="12" height="4" rx="2" fill="#efe9de" opacity="0.45"/>
 </svg>

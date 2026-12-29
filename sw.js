@@ -1,4 +1,4 @@
-const CACHE_NAME = "takar-v1-offline";
+const CACHE_NAME = "takar-v2-offline";
 const ASSETS = [
   "./",
   "./index.html",
@@ -7,7 +7,9 @@ const ASSETS = [
   "./src/engine.js",
   "./src/shelf3d.js",
   "./src/poster.js",
+  "./src/resilience.js",
   "./assets/logo.svg",
+  "./assets/hero-counter.jpg",
   "./manifest.webmanifest"
 ];
 
@@ -30,14 +32,17 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   event.respondWith(
-    caches.match(event.request).then((cached) =>
-      cached || fetch(event.request).then((resp) => {
-        if (resp && resp.ok && resp.type === "basic") {
-          const clone = resp.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
-        }
-        return resp;
-      })
-    )
+    caches.match(event.request).then((cached) => {
+      const networkFetch = fetch(event.request)
+        .then((resp) => {
+          if (resp && resp.ok && resp.type === "basic") {
+            const clone = resp.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
+          }
+          return resp;
+        })
+        .catch(() => cached || caches.match("./index.html"));
+      return cached || networkFetch;
+    })
   );
 });

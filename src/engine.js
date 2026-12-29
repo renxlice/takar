@@ -931,23 +931,27 @@ export function parsePosCsv(rawText, shopName = "Uploaded Local Shop") {
   const uniqueDates = new Set();
   const skuMap = new Map();
 
+  const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype", "valueof", "tostring"]);
+
   for (let r = 1; r < Math.min(lines.length, 4000); r++) {
     const cols = splitCsvLine(lines[r]);
-    const item = String(cols[iItem] || "").trim().slice(0, 64);
+    const item = String(cols[iItem] || "").replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, 64);
     const sold = Number(String(cols[iSold] || "").replace(/[^0-9.\-]/g, ""));
-    if (!item || !Number.isFinite(sold) || sold < 0) continue;
+    if (!item || !Number.isFinite(sold) || sold < 0 || sold > 50000) continue;
 
     const dateStr = iDate >= 0 && cols[iDate] ? cols[iDate].slice(0, 10) : `2026-12-${String(1 + ((r - 1) % 28)).padStart(2, "0")}`;
-    const wasted = iWasted >= 0 ? Math.max(0, Number(String(cols[iWasted] || "0").replace(/[^0-9.]/g, "")) || 0) : Math.round(sold * 0.12);
-    const price = iPrice >= 0 ? Math.max(0.5, Number(String(cols[iPrice] || "6").replace(/[^0-9.]/g, "")) || 6.0) : 6.0;
-    const cost = iCost >= 0 ? Math.max(0.2, Number(String(cols[iCost] || "").replace(/[^0-9.]/g, "")) || +(price * 0.42).toFixed(2)) : +(price * 0.42).toFixed(2);
+    const wastedRaw = iWasted >= 0 ? Math.max(0, Number(String(cols[iWasted] || "0").replace(/[^0-9.]/g, "")) || 0) : Math.round(sold * 0.12);
+    const wasted = Math.min(50000, wastedRaw);
+    const price = iPrice >= 0 ? Math.min(10000, Math.max(0.5, Number(String(cols[iPrice] || "6").replace(/[^0-9.]/g, "")) || 6.0)) : 6.0;
+    const cost = iCost >= 0 ? Math.min(10000, Math.max(0.2, Number(String(cols[iCost] || "").replace(/[^0-9.]/g, "")) || +(price * 0.42).toFixed(2))) : +(price * 0.42).toFixed(2);
     const wRaw = iWeather >= 0 ? String(cols[iWeather] || "").toLowerCase() : "";
     const rainIndex = /storm|heavy|lebat/.test(wRaw) ? 1.0 : /rain|hujan/.test(wRaw) ? 0.72 : /cloud|mendung/.test(wRaw) ? 0.3 : 0.0;
     const eRaw = iEvent >= 0 ? String(cols[iEvent] || "").toLowerCase() : "";
     const eventBoost = /holiday|market|libur/.test(eRaw) ? 1.0 : /event|campus|acara|promo/.test(eRaw) ? 0.85 : /payday|gajian/.test(eRaw) ? 0.45 : 0.0;
 
     uniqueDates.add(dateStr);
-    const skuId = item.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `sku-${skuMap.size + 1}`;
+    let skuId = item.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `sku-${skuMap.size + 1}`;
+    if (RESERVED_KEYS.has(skuId)) skuId = `item-${skuId}`;
     if (!skuMap.has(skuId)) {
       skuMap.set(skuId, {
         id: skuId,

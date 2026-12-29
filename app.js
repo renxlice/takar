@@ -13,12 +13,18 @@ import {
 } from "./src/engine.js";
 import { ShelfVisualizer3D } from "./src/shelf3d.js";
 import { renderRescuePosterCanvas } from "./src/poster.js";
+import {
+  safeStorageGet,
+  safeStorageSet,
+  installSelfHealingBoundary
+} from "./src/resilience.js";
 
 const $ = (id) => document.getElementById(id);
 
 const appState = {
   shop: getPresetShopDataset("sora-bakery"),
-  activeShopTab: "sora-bakery", // preset id or "custom"
+  activeShopId: "sora-bakery",
+  activeView: "prep", // prep | margin | rescue | proof
   currency: "USD",
   dow: 1, // Tue
   weatherId: "rain",
@@ -27,21 +33,11 @@ const appState = {
   inflationPct: 0,
   discountPct: 40,
   waLang: "en",
-  leftovers: {},
+  leftovers: Object.create(null),
   lastForecast: null,
   lastMargins: null,
   lastRescue: null
 };
-
-const shelf3d = new ShelfVisualizer3D($("shelf-3d-canvas"));
-
-function initLeftoversFromShop(shop) {
-  const map = {};
-  for (const sku of shop.skus) {
-    map[sku.id] = Number.isFinite(sku.defaultLeftover) ? sku.defaultLeftover : 5;
-  }
-  appState.leftovers = map;
-}
 
 function fmtMoney(usd, signed = false) {
   const n = Number(usd) || 0;
@@ -66,12 +62,12 @@ function fmtMoneyWhole(usd, signed = false) {
 }
 
 function showToast(msg) {
-  const el = $("toast");
-  if (!el) return;
-  el.textContent = msg;
-  el.classList.add("show");
+  const node = $("toast");
+  if (!node) return;
+  node.textContent = msg;
+  node.classList.add("show");
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
+  showToast._t = setTimeout(() => node.classList.remove("show"), 2400);
 }
 
 function el(tag, className, text) {
@@ -81,45 +77,85 @@ function el(tag, className, text) {
   return node;
 }
 
-function renderShopCards() {
-  const strip = $("shop-strip");
-  strip.replaceChildren();
+function initLeftoversFromShop(shop) {
+  const map = Object.create(null);
+  for (const sku of shop.skus) {
+    map[sku.id] = Number.isFinite(sku.defaultLeftover) ? sku.defaultLeftover : 5;
+  }
+  appState.leftovers = map;
+}
 
-  SHOP_PRESETS.forEach((p, idx) => {
-    const btn = el("button", `shop-card${appState.activeShopTab === p.id ? " active" : ""}`);
+// Interactive 3D Counter with hover inspection readout
+const shelf3d = new ShelfVisualizer3D($("shelf-3d-canvas"), (hoveredItem) => {
+  const hint = $("prep-hover-hint");
+  if (!hint) return;
+  if (!hoveredItem) {
+    hint.textContent = "Solid Q* vs dashed waste cut";
+  } else {
+    hint.textContent = `${hoveredItem.name}: bake ${hoveredItem.optimalQ} (expected ${hoveredItem.muTomorrow}, CR ${hoveredItem.criticalRatio}%)`;
+  }
+});
+
+function setActiveView(viewId, scrollIntoWorkbench = false) {
+  const valid = ["prep", "margin", "rescue", "proof"];
+  const next = valid.includes(viewId) ? viewId : "prep";
+  appState.activeView = next;
+
+  document.querySelectorAll(".view-pane").forEach((pane) => {
+    pane.classList.toggle("active", pane.id === `view-${next}`);
+  });
+  document.querySelectorAll("#view-nav .sb-item").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === next);
+  });
+  document.querySelectorAll(".nav-links .nav-link").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.navView === next);
+  });
+
+  if (next === "prep") {
+    requestAnimationFrame(() => shelf3d.drawFrame());
+  } else if (next === "rescue" && appState.lastRescue) {
+    requestAnimationFrame(() => {
+      renderRescuePosterCanvas($("rescue-poster-canvas"), appState.lastRescue, appState.currency, appState.shop.fxIdr || 15800);
+    });
+  }
+
+  if (scrollIntoWorkbench) {
+    $("workbench").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function renderShopList() {
+  const list = $("shop-list");
+  list.replaceChildren();
+
+  SHOP_PRESETS.forEach((p) => {
+    const btn = el("button", `sb-item${appState.activeShopId === p.id ? " active" : ""}`);
     btn.type = "button";
     btn.append(
-      el("div", "shop-idx", `0${idx + 1} · LIVE SAMPLE`),
-      el("div", "shop-name", p.name),
-      el("div", "shop-meta", p.tagline)
+      el("span", "sb-dot"),
+      el("span", "", p.name.replace(" Neighborhood", "").replace(" & Kopi Kiosk", "").replace(" Corner", ""))
     );
     btn.addEventListener("click", () => {
-      appState.activeShopTab = p.id;
+      appState.activeShopId = p.id;
       appState.shop = getPresetShopDataset(p.id);
       appState.commissionPct = Math.round((appState.shop.defaultCommission || 0.25) * 100);
       $("rng-commission").value = String(appState.commissionPct);
       initLeftoversFromShop(appState.shop);
-      $("csv-studio").classList.remove("open");
-      renderShopCards();
+      $("csv-drawer").classList.remove("open");
+      renderShopList();
       recomputeAndRenderAll();
     });
-    strip.appendChild(btn);
+    list.appendChild(btn);
   });
 
-  const upBtn = el("button", `shop-card${appState.activeShopTab === "custom" ? " active" : ""}`);
+  const upBtn = el("button", `sb-item${appState.activeShopId === "custom" ? " active" : ""}`);
   upBtn.type = "button";
-  upBtn.append(
-    el("div", "shop-idx", "+ PRIVATE POS CSV"),
-    el("div", "shop-name", "Upload or Paste Your CSV"),
-    el("div", "shop-meta", "Square / Toast / Moka export · Parsed 100% locally in browser")
-  );
+  const dot = el("span", "sb-dot");
+  upBtn.append(dot, el("span", "", "Upload POS CSV"));
   upBtn.addEventListener("click", () => {
-    $("csv-studio").classList.toggle("open");
-    if ($("csv-studio").classList.contains("open")) {
-      $("csv-studio").scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }
+    $("csv-drawer").classList.toggle("open");
   });
-  strip.appendChild(upBtn);
+  list.appendChild(upBtn);
 }
 
 function renderSegmentedControls() {
@@ -166,72 +202,61 @@ function renderSegmentedControls() {
 }
 
 function renderPrepAndBacktest(res) {
-  $("receipt-shop-name").textContent = appState.shop.name;
-  $("receipt-speed").textContent = `Trained in ${res.elapsedMs} ms`;
+  $("wb-shop-title").textContent = appState.shop.name;
+  $("wb-shop-sub").textContent = `Trained on Days 1–${res.trainDays}, evaluated out-of-sample on unseen Days ${res.trainDays + 1}–${res.trainDays + res.testDays} in ${res.elapsedMs} ms`;
+
   $("kpi-profit-lift").textContent = fmtMoneyWhole(res.backtest.monthlyProfitLift, true);
   const takarRow = res.backtest.rows[0];
   const gutRow = res.backtest.rows[3];
   $("kpi-waste-rate").textContent = `${takarRow.wasteRatePct}%`;
-  $("kpi-waste-baseline").textContent = `down from ${gutRow.wasteRatePct}% gut-feel`;
+  $("kpi-waste-baseline").textContent = `down from ${gutRow.wasteRatePct}%`;
   $("kpi-kg-saved").textContent = `${res.backtest.monthlyWasteKgSaved} kg`;
-  $("receipt-note").textContent = appState.shop.baselineWasteNote;
 
   $("prep-total-badge").textContent = `${res.summary.totalOptimalUnits} units · ${fmtMoneyWhole(res.summary.totalProjectedProfit)} est. profit`;
   $("prep-plain-summary").textContent =
     res.summary.totalAvoidedWasteUnits > 0
-      ? `For ${res.scenario.dayName} (${res.scenario.weather.label}, ${res.scenario.event.label}), Takar trims ${res.summary.totalAvoidedWasteUnits} excess units (${res.summary.totalAvoidedWasteKg} kg) compared to usual gut-feel batches while protecting stock on high-margin items.`
-      : `For ${res.scenario.dayName} (${res.scenario.weather.label}, ${res.scenario.event.label}), demand surges above regular days — Takar raises prep to ${res.summary.totalOptimalUnits} units so you capture peak local foot traffic without running out early.`;
+      ? `${res.scenario.dayName} (${res.scenario.weather.short}, ${res.scenario.event.short}): trims ${res.summary.totalAvoidedWasteUnits} excess units (${res.summary.totalAvoidedWasteKg} kg) vs usual batch`
+      : `${res.scenario.dayName} (${res.scenario.weather.short}, ${res.scenario.event.short}): raises prep to ${res.summary.totalOptimalUnits} units to cover rush demand`;
 
   shelf3d.setCurrency(appState.currency, appState.shop.fxIdr || 15800);
   shelf3d.update(res.forecasts);
 
-  // Prep table
+  // Prep sheet table — quiet aligned columns, no badge clutter
   const tbody = $("prep-table-body");
   tbody.replaceChildren();
   for (const f of res.forecasts) {
     const tr = document.createElement("tr");
     const tdItem = document.createElement("td");
-    tdItem.append(el("strong", "", f.name));
-    const sub = el("div", "", `${f.category} · ${fmtMoney(f.price)} retail`);
-    sub.style.cssText = "font-size:11px;color:var(--ink-muted);";
-    tdItem.append(sub);
+    tdItem.append(el("div", "", f.name));
+    tdItem.append(el("div", "sku-sub", `${f.category} · ${fmtMoney(f.price)}`));
 
-    const tdExp = el("td", "mono-num", `${f.muTomorrow} ± ${f.sigmaHat}`);
-    const tdOpt = document.createElement("td");
-    tdOpt.append(el("span", "badge sage", `${f.optimalQ} units`));
-
-    const tdDelta = document.createElement("td");
+    const tdExp = el("td", "num", `${f.muTomorrow} ± ${f.sigmaHat}`);
+    const tdOpt = el("td", "num val-pos", `${f.optimalQ}`);
     const deltaSign = f.deltaUnits > 0 ? `+${f.deltaUnits}` : String(f.deltaUnits);
-    const deltaClass = f.deltaUnits < 0 ? "badge sage" : f.deltaUnits > 0 ? "badge terracotta" : "badge amber";
-    tdDelta.append(el("span", deltaClass, `${deltaSign} vs ${f.avgHistoricPrep}`));
+    const deltaCls = f.deltaUnits < 0 ? "num val-pos" : f.deltaUnits > 0 ? "num val-accent" : "num";
+    const tdDelta = el("td", deltaCls, `${deltaSign}`);
+    const tdCr = el("td", "num", `${f.criticalRatio}%`);
 
-    const tdCr = el("td", "mono-num", `${f.criticalRatio}%`);
     tr.append(tdItem, tdExp, tdOpt, tdDelta, tdCr);
     tbody.appendChild(tr);
   }
 
-  // Backtest table
-  $("bt-meta").textContent = `Trained strictly on Days 1–${res.trainDays} · Evaluated out-of-sample on unseen Days ${res.trainDays + 1}–${res.trainDays + res.testDays} (${res.elapsedMs} ms local)`;
-  $("bt-lift-pill").textContent = `${fmtMoney(res.backtest.weeklyProfitLift, true)} / week vs. Gut-Feel`;
+  // Chronological out-of-sample backtest table
+  $("bt-meta").textContent = `Trained strictly on Days 1–${res.trainDays} · Evaluated on unseen Days ${res.trainDays + 1}–${res.trainDays + res.testDays}`;
+  $("bt-lift-pill").textContent = `${fmtMoney(res.backtest.weeklyProfitLift, true)}/wk vs gut-feel`;
 
   const btBody = $("bt-table-body");
   btBody.replaceChildren();
   res.backtest.rows.forEach((row, idx) => {
     const tr = document.createElement("tr");
-    if (idx === 0) tr.className = "bt-highlight-row";
-    const tdName = document.createElement("td");
-    tdName.append(el(idx === 0 ? "strong" : "span", "", row.name));
-    if (idx === 0) {
-      const winBadge = el("span", "badge sage", "Best");
-      winBadge.style.marginLeft = "8px";
-      tdName.append(winBadge);
-    }
+    if (idx === 0) tr.className = "row-highlight";
+    const tdName = el("td", idx === 0 ? "val-pos" : "", row.name);
     tr.append(
       tdName,
-      el("td", "mono-num", fmtMoney(row.profit)),
-      el("td", "mono-num", `${row.wasteRatePct}%`),
-      el("td", "mono-num", `${row.stockoutRatePct}%`),
-      el("td", "mono-num", `${row.wasteKg} kg`)
+      el("td", "num", fmtMoney(row.profit)),
+      el("td", "num", `${row.wasteRatePct}%`),
+      el("td", "num", `${row.stockoutRatePct}%`),
+      el("td", "num", `${row.wasteKg} kg`)
     );
     btBody.appendChild(tr);
   });
@@ -240,9 +265,12 @@ function renderPrepAndBacktest(res) {
 function renderMargins(marginRes) {
   $("lbl-comm-val").textContent = `${appState.commissionPct}%`;
   $("lbl-infl-val").textContent = `+${appState.inflationPct}%`;
-  $("kpi-bleeding").textContent = `${marginRes.bleedingCount} ${marginRes.bleedingCount === 1 ? "item" : "items"}`;
-  $("kpi-bleeding").className = `kpi-value ${marginRes.bleedingCount > 0 ? "crimson" : "sage"}`;
+
+  const kpiBleed = $("kpi-bleeding");
+  kpiBleed.textContent = String(marginRes.bleedingCount);
+  kpiBleed.className = `stat-figure ${marginRes.bleedingCount > 0 ? "negative" : "positive"}`;
   $("kpi-comm-sub").textContent = `at ${appState.commissionPct}% app fee`;
+  $("sb-bleed-count").textContent = String(marginRes.bleedingCount);
 
   document.querySelectorAll("#comm-presets .seg-btn").forEach((b) => {
     b.classList.toggle("active", Number(b.dataset.comm) === appState.commissionPct);
@@ -253,53 +281,46 @@ function renderMargins(marginRes) {
   const maxRef = Math.max(2, ...marginRes.items.map((i) => Math.max(i.dineInProfit, Math.abs(i.deliveryProfit))));
 
   for (const item of marginRes.items) {
-    const card = el("div", `margin-item ${item.status}`);
-    const head = el("div", "margin-item-head");
-    const left = document.createElement("div");
-    left.append(el("strong", "", item.name));
-    const sub = el("div", "", `Retail ${fmtMoney(item.price)} · Cost ${fmtMoney(item.effectiveCost)} · Pack ${fmtMoney(item.packaging)}`);
-    sub.style.cssText = "font-size:11.5px;color:var(--ink-muted);margin-top:2px;";
-    left.append(sub);
+    const row = el("div", `margin-row ${item.status}`);
 
-    const statusText =
-      item.status === "bleeding" ? "Losing Money" : item.status === "thin" ? "Thin Margin" : "Healthy";
-    const statusCls = item.status === "bleeding" ? "crimson" : item.status === "thin" ? "amber" : "sage";
-    head.append(left, el("span", `badge ${statusCls}`, statusText));
+    const colName = document.createElement("div");
+    colName.append(el("div", "", item.name));
+    colName.append(el("div", "sku-sub", `Retail ${fmtMoney(item.price)} · Cost ${fmtMoney(item.effectiveCost)} · Pack ${fmtMoney(item.packaging)}`));
 
-    const bars = el("div", "margin-bars");
-
-    const buildBarLine = (lbl, profitVal, cls) => {
-      const row = el("div", "mbar-line");
-      row.append(el("span", "", lbl));
+    const bars = el("div", "mbar-group");
+    const makeLine = (label, val, tone) => {
+      const line = el("div", "mbar-line");
+      line.append(el("span", "", label));
       const track = el("div", "mbar-track");
-      const fill = el("div", `mbar-fill ${cls}`);
-      const pct = Math.max(4, Math.min(100, Math.round((Math.abs(profitVal) / maxRef) * 100)));
-      fill.style.width = `${pct}%`;
+      const fill = el("div", `mbar-fill ${tone}`);
+      const ratio = Math.max(0.04, Math.min(1, Math.abs(val) / maxRef));
+      fill.style.transform = `scaleX(${ratio.toFixed(3)})`;
       track.append(fill);
-      const valSpan = el("span", "mono-num", fmtMoney(profitVal, true));
+      const valSpan = el("span", `num ${val <= 0 ? "val-neg" : ""}`, fmtMoney(val, true));
       valSpan.style.textAlign = "right";
-      if (profitVal <= 0) valSpan.style.color = "var(--crimson)";
-      row.append(track, valSpan);
-      return row;
+      valSpan.style.fontFamily = "var(--mono)";
+      line.append(track, valSpan);
+      return line;
     };
 
+    const barTone = item.status === "bleeding" ? "neg" : item.status === "thin" ? "warn" : "pos";
     bars.append(
-      buildBarLine("Direct / In-Shop", item.dineInProfit, "sage"),
-      buildBarLine(`Delivery (${marginRes.commissionPct}%)`, item.deliveryProfit, statusCls)
+      makeLine("In-shop", item.dineInProfit, "pos"),
+      makeLine(`Delivery ${marginRes.commissionPct}%`, item.deliveryProfit, barTone)
     );
 
-    const action = el(
+    const note = el(
       "div",
-      "margin-action",
+      "margin-note",
       item.status === "bleeding"
-        ? `Alert: Every delivery order loses ${fmtMoney(Math.abs(item.deliveryProfit))}. Set delivery menu price to ${fmtMoney(item.safeDeliveryPrice)} (+${item.markupPct}%) or move to direct pickup bundles.`
+        ? `Losing ${fmtMoney(Math.abs(item.deliveryProfit))} per delivery order. Raise delivery menu price to ${fmtMoney(item.safeDeliveryPrice)} (+${item.markupPct}%) or keep direct pickup only.`
         : item.status === "thin"
-          ? `Commission cut (${fmtMoney(item.commissionCut)}) leaves only ${item.deliveryMarginPct}% margin. Recommended delivery price: ${fmtMoney(item.safeDeliveryPrice)}.`
-          : `Healthy after ${marginRes.commissionPct}% commission (${item.deliveryMarginPct}% net margin per order).`
+          ? `Commission (${fmtMoney(item.commissionCut)}) leaves ${item.deliveryMarginPct}% net margin. Target delivery price: ${fmtMoney(item.safeDeliveryPrice)}.`
+          : `Healthy after ${marginRes.commissionPct}% commission (${item.deliveryMarginPct}% net margin).`
     );
 
-    card.append(head, bars, action);
-    grid.appendChild(card);
+    row.append(colName, bars, note);
+    grid.appendChild(row);
   }
 }
 
@@ -322,16 +343,16 @@ function renderRescue() {
     const row = el("div", "stepper-row");
 
     const info = document.createElement("div");
-    info.append(el("strong", "", sku.name));
-    const meta = el(
-      "div",
-      "",
-      matchLine
-        ? `Rescue ${fmtMoney(matchLine.rescuePrice)}${matchLine.hitFloor ? " (floor protected)" : ""} · was ${fmtMoney(sku.price)}`
-        : `Retail ${fmtMoney(sku.price)}`
+    info.append(el("div", "", sku.name));
+    info.append(
+      el(
+        "div",
+        "sku-sub",
+        matchLine
+          ? `Rescue ${fmtMoney(matchLine.rescuePrice)}${matchLine.hitFloor ? " (floor protected)" : ""} · was ${fmtMoney(sku.price)}`
+          : `Retail ${fmtMoney(sku.price)}`
+      )
     );
-    meta.style.cssText = "font-size:11.5px;color:var(--ink-muted);";
-    info.append(meta);
 
     const ctrl = el("div", "stepper-ctrl");
     const minus = el("button", "step-btn", "−");
@@ -398,32 +419,147 @@ function downloadBlob(blob, filename) {
 function handleCsvInput(rawText, label) {
   const statusEl = $("csv-status");
   try {
-    const parsed = parsePosCsv(rawText, label || "Uploaded Local Shop");
+    const parsed = parsePosCsv(rawText, label || "Uploaded local shop");
     appState.shop = parsed;
-    appState.activeShopTab = "custom";
+    appState.activeShopId = "custom";
     initLeftoversFromShop(parsed);
-    statusEl.style.color = "var(--sage)";
-    statusEl.textContent = `Loaded ${parsed.skus.length} SKUs (${parsed.rows.length} rows) locally — 0 bytes uploaded.`;
-    renderShopCards();
+    statusEl.style.color = "var(--positive)";
+    statusEl.textContent = `Loaded ${parsed.skus.length} SKUs (${parsed.rows.length} rows) locally — 0 bytes uploaded`;
+    renderShopList();
     recomputeAndRenderAll();
-    showToast("Custom POS CSV trained locally!");
+    showToast("Trained local forecaster from CSV");
   } catch (err) {
-    statusEl.style.color = "var(--crimson)";
-    statusEl.textContent = err.message || "Could not parse CSV.";
+    statusEl.style.color = "var(--negative)";
+    statusEl.textContent = err.message || "Could not parse CSV";
   }
 }
 
+/* === INTERACTIVE 4-STEP SPOTLIGHT WALKTHROUGH === */
+const TOUR_STEPS = [
+  {
+    targetId: "tour-target-shops",
+    view: "prep",
+    title: "Pick a local shop or load your POS CSV",
+    body: "Start by switching between Sora Bakehouse, Kampus Bento, and Tani Market — or open Upload POS CSV to train directly on your own sales export with 0 bytes leaving your browser."
+  },
+  {
+    targetId: "tour-target-3d",
+    view: "prep",
+    title: "Flip tomorrow’s weather and inspect the 3D counter",
+    body: "Drag the 3D counter to orbit and hover any tray. Solid bars show Takar’s optimal Newsvendor batch Q*, while dashed caps show the over-prep waste trimmed before opening."
+  },
+  {
+    targetId: "tour-target-margin",
+    view: "margin",
+    title: "Expose items losing cash on delivery apps",
+    body: "Slide your real GrabFood, DoorDash, or Uber Eats commission and supplier inflation. Takar highlights negative-margin items in red and gives the exact safe delivery menu price."
+  },
+  {
+    targetId: "tour-target-rescue",
+    view: "rescue",
+    title: "Turn 6 PM leftovers into direct neighborhood cash",
+    body: "Tap unsold counts before closing to protect your packaging cost floor, copy bilingual English or Indonesian WhatsApp text, and download a 1080×1350 rescue poster with 0% app fees."
+  }
+];
+
+let tourIdx = -1;
+
+function positionTourOverlay() {
+  if (tourIdx < 0 || tourIdx >= TOUR_STEPS.length) return;
+  const step = TOUR_STEPS[tourIdx];
+  const target = $(step.targetId);
+  const ring = $("tour-ring");
+  const card = $("tour-card");
+  if (!target || !ring || !card) return;
+
+  const rect = target.getBoundingClientRect();
+  const pad = 6;
+  ring.style.top = `${Math.max(8, rect.top - pad)}px`;
+  ring.style.left = `${Math.max(8, rect.left - pad)}px`;
+  ring.style.width = `${Math.min(window.innerWidth - 16, rect.width + pad * 2)}px`;
+  ring.style.height = `${Math.min(window.innerHeight - 16, rect.height + pad * 2)}px`;
+
+  // Place coach card cleanly beside or below the highlighted region without clipping viewport
+  const cardW = 360;
+  const cardH = 210;
+  let left = rect.right + 16;
+  let top = rect.top;
+  if (left + cardW > window.innerWidth - 16) {
+    left = Math.max(16, Math.min(rect.left, window.innerWidth - cardW - 16));
+    top = rect.bottom + 14;
+  }
+  if (top + cardH > window.innerHeight - 16) {
+    top = Math.max(70, rect.top - cardH - 14);
+  }
+  card.style.left = `${Math.round(left)}px`;
+  card.style.top = `${Math.round(top)}px`;
+}
+
+function showTourStep(idx) {
+  if (idx < 0 || idx >= TOUR_STEPS.length) {
+    closeTour();
+    return;
+  }
+  tourIdx = idx;
+  const step = TOUR_STEPS[idx];
+  setActiveView(step.view, false);
+
+  $("tour-step-meta").textContent = `Step ${idx + 1} of ${TOUR_STEPS.length}`;
+  $("tour-title").textContent = step.title;
+  $("tour-body").textContent = step.body;
+  $("tour-prev").style.visibility = idx === 0 ? "hidden" : "visible";
+  $("tour-next").textContent = idx === TOUR_STEPS.length - 1 ? "Finish guide" : "Next step";
+
+  const target = $(step.targetId);
+  if (target) {
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  $("tour-ring").classList.add("open");
+  $("tour-card").classList.add("open");
+  setTimeout(positionTourOverlay, 260);
+  setTimeout(positionTourOverlay, 520);
+}
+
+function closeTour() {
+  tourIdx = -1;
+  $("tour-ring").classList.remove("open");
+  $("tour-card").classList.remove("open");
+  safeStorageSet("guide_seen", true);
+}
+
 function wireEvents() {
-  $("btn-currency").addEventListener("click", () => {
-    appState.currency = appState.currency === "USD" ? "IDR" : "USD";
-    $("btn-currency").textContent = appState.currency === "USD" ? "USD $" : "IDR Rp";
+  // Top nav & sidebar view switching
+  document.querySelectorAll("#view-nav .sb-item").forEach((btn) => {
+    btn.addEventListener("click", () => setActiveView(btn.dataset.view, false));
+  });
+  document.querySelectorAll(".nav-links .nav-link").forEach((btn) => {
+    btn.addEventListener("click", () => setActiveView(btn.dataset.navView, true));
+  });
+
+  $("btn-cur-usd").addEventListener("click", () => {
+    appState.currency = "USD";
+    $("btn-cur-usd").classList.add("active");
+    $("btn-cur-idr").classList.remove("active");
+    recomputeAndRenderAll();
+  });
+
+  $("btn-cur-idr").addEventListener("click", () => {
+    appState.currency = "IDR";
+    $("btn-cur-idr").classList.add("active");
+    $("btn-cur-usd").classList.remove("active");
     recomputeAndRenderAll();
   });
 
   $("btn-hero-upload").addEventListener("click", () => {
-    $("csv-studio").classList.add("open");
-    $("shops").scrollIntoView({ behavior: "smooth" });
+    $("csv-drawer").classList.add("open");
+    $("workbench").scrollIntoView({ behavior: "smooth", block: "start" });
   });
+
+  $("btn-close-csv").addEventListener("click", () => {
+    $("csv-drawer").classList.remove("open");
+  });
+
+  $("btn-reset-3d").addEventListener("click", () => shelf3d.resetView());
 
   const dz = $("csv-dropzone");
   const fi = $("csv-file-input");
@@ -447,8 +583,8 @@ function wireEvents() {
 
   function readUploadedCsvFile(file) {
     if (file.size > 5 * 1024 * 1024) {
-      $("csv-status").style.color = "var(--crimson)";
-      $("csv-status").textContent = "File exceeds 5 MB safety limit.";
+      $("csv-status").style.color = "var(--negative)";
+      $("csv-status").textContent = "File exceeds 5 MB safety limit";
       return;
     }
     const reader = new FileReader();
@@ -462,7 +598,7 @@ function wireEvents() {
 
   $("btn-load-sample-csv").addEventListener("click", () => {
     $("csv-paste-input").value = SAMPLE_CSV_TEMPLATE;
-    handleCsvInput(SAMPLE_CSV_TEMPLATE, "Sample Neighborhood Bakery CSV");
+    handleCsvInput(SAMPLE_CSV_TEMPLATE, "Sample bakery CSV");
   });
 
   $("btn-download-template-csv").addEventListener("click", () => {
@@ -471,7 +607,7 @@ function wireEvents() {
   });
 
   $("btn-run-csv").addEventListener("click", () => {
-    handleCsvInput($("csv-paste-input").value, "My Local Shop CSV");
+    handleCsvInput($("csv-paste-input").value, "Uploaded shop CSV");
   });
 
   $("rng-commission").addEventListener("input", (e) => {
@@ -515,11 +651,11 @@ function wireEvents() {
     const txt = $("rescue-whatsapp").value;
     try {
       await navigator.clipboard.writeText(txt);
-      showToast("Rescue broadcast copied!");
-    } catch (_) {
+      showToast("Rescue broadcast copied");
+    } catch {
       $("rescue-whatsapp").select();
       document.execCommand("copy");
-      showToast("Rescue broadcast copied!");
+      showToast("Rescue broadcast copied");
     }
   });
 
@@ -529,7 +665,7 @@ function wireEvents() {
       if (!blob) return;
       const slug = appState.shop.id || "local-shop";
       downloadBlob(blob, `takar-rescue-poster-${slug}.png`);
-      showToast("Downloaded 1080×1350 Rescue Poster (.png)");
+      showToast("Downloaded 1080×1350 rescue poster");
     }, "image/png");
   });
 
@@ -537,71 +673,58 @@ function wireEvents() {
     if (!appState.lastForecast) return;
     const csv = exportPrepSheetCsv(appState.lastForecast);
     downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), `takar-prep-sheet-${appState.shop.id}.csv`);
-    showToast("Exported formula-safe Morning Prep Sheet (.csv)");
+    showToast("Exported formula-safe prep CSV");
   });
 
   $("btn-download-audit-json").addEventListener("click", () => {
     const payload = {
-      generatedBy: "Takar v1.0.0 (100% client-side, 0 bytes uploaded)",
+      generatedBy: "Takar v2.0.0 (browser-local, 0 bytes uploaded)",
       shop: appState.shop.name,
       forecast: appState.lastForecast,
       margins: appState.lastMargins,
       rescue: appState.lastRescue
     };
     downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }), `takar-shop-audit-${appState.shop.id}.json`);
-    showToast("Exported full shop audit (.json)");
+    showToast("Exported shop audit JSON");
   });
 
-  // First-visit walkthrough modal (single Guide button in header, auto-opens cleanly on first visit)
-  const guideBackdrop = $("guide-backdrop");
-  const openGuide = () => guideBackdrop.classList.add("open");
-  const closeGuide = () => {
-    guideBackdrop.classList.remove("open");
-    try { localStorage.setItem("takar_guide_seen_v1", "1"); } catch (_) {}
-  };
-  $("btn-guide").addEventListener("click", openGuide);
-  $("btn-guide-close").addEventListener("click", closeGuide);
-  guideBackdrop.addEventListener("click", (e) => {
-    if (e.target === guideBackdrop) closeGuide();
-  });
+  // Guided Spotlight Tour controls
+  $("btn-guide").addEventListener("click", () => showTourStep(0));
+  $("tour-skip").addEventListener("click", closeTour);
+  $("tour-prev").addEventListener("click", () => showTourStep(tourIdx - 1));
+  $("tour-next").addEventListener("click", () => showTourStep(tourIdx + 1));
+  window.addEventListener("resize", positionTourOverlay);
+  window.addEventListener("scroll", positionTourOverlay, { passive: true });
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && guideBackdrop.classList.contains("open")) closeGuide();
+    if (tourIdx < 0) return;
+    if (e.key === "Escape") closeTour();
+    if (e.key === "ArrowRight") showTourStep(tourIdx + 1);
+    if (e.key === "ArrowLeft" && tourIdx > 0) showTourStep(tourIdx - 1);
   });
-
-  try {
-    const skipGuide = new URLSearchParams(window.location.search).get("noguide") === "1";
-    if (!skipGuide && !localStorage.getItem("takar_guide_seen_v1")) {
-      setTimeout(openGuide, 320);
-    }
-  } catch (_) {}
-
-  // Scroll reveal animation
-  if ("IntersectionObserver" in window) {
-    const obs = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) entry.target.classList.add("visible");
-        }
-      },
-      { threshold: 0.08 }
-    );
-    document.querySelectorAll(".section").forEach((s) => obs.observe(s));
-  } else {
-    document.querySelectorAll(".section").forEach((s) => s.classList.add("visible"));
-  }
 }
 
-// Offline PWA Service Worker registration
+// Install self-healing runtime guard so corrupted state or unexpected browser faults recover automatically
+installSelfHealingBoundary(() => {
+  appState.shop = getPresetShopDataset("sora-bakery");
+  appState.activeShopId = "sora-bakery";
+  initLeftoversFromShop(appState.shop);
+  renderShopList();
+  recomputeAndRenderAll();
+  const st = $("sb-runtime-status");
+  if (st) st.textContent = "Recovered cleanly · Offline ready";
+});
+
+// Register offline PWA Service Worker
 if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 
-// Optional URL state hydration (for direct shareable links to a shop/commission scenario)
+// URL state hydration (direct shareable links to a shop/view/commission scenario)
 try {
   const sp = new URLSearchParams(window.location.search);
   const qShop = sp.get("shop");
   if (qShop && SHOP_PRESETS.some((p) => p.id === qShop)) {
-    appState.activeShopTab = qShop;
+    appState.activeShopId = qShop;
     appState.shop = getPresetShopDataset(qShop);
     appState.commissionPct = Math.round((appState.shop.defaultCommission || 0.25) * 100);
   }
@@ -613,27 +736,32 @@ try {
     const inf = Number(sp.get("infl"));
     if (Number.isFinite(inf) && inf >= 0 && inf <= 25) appState.inflationPct = Math.round(inf);
   }
+  if (sp.has("view")) {
+    appState.activeView = sp.get("view");
+  }
   if (sp.get("csv") === "1") {
-    $("csv-studio").classList.add("open");
+    $("csv-drawer").classList.add("open");
   }
   $("rng-commission").value = String(appState.commissionPct);
   $("rng-inflation").value = String(appState.inflationPct);
-} catch (_) {}
+} catch {
+  // Safe fallback defaults remain intact
+}
 
-// Init
+// Boot
 initLeftoversFromShop(appState.shop);
-renderShopCards();
+renderShopList();
 renderSegmentedControls();
 wireEvents();
 recomputeAndRenderAll();
+setActiveView(appState.activeView, false);
 
-// Ensure deep-linked sections (#prep-desk, #margin-xray, #surplus-rescue, #evidence) reveal & align cleanly
-if (window.location.hash) {
-  const target = document.getElementById(window.location.hash.slice(1));
-  if (target) {
-    document.querySelectorAll(".section").forEach((s) => s.classList.add("visible"));
-    requestAnimationFrame(() => {
-      target.scrollIntoView({ behavior: "instant", block: "start" });
-    });
+// Auto-launch gentle 4-step interactive spotlight guide on first visit
+try {
+  const skipGuide = new URLSearchParams(window.location.search).get("noguide") === "1";
+  if (!skipGuide && !safeStorageGet("guide_seen", false)) {
+    setTimeout(() => showTourStep(0), 650);
   }
+} catch {
+  // Ignore storage restrictions
 }
