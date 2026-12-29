@@ -263,29 +263,46 @@ function renderPrepAndBacktest(res) {
   shelf3d.setCurrency(appState.currency, appState.shop.fxIdr || 15800);
   shelf3d.update(res.forecasts);
 
-  // Prep sheet table — quiet aligned columns + interactive hover sync with 3D counter + subtle wave reveal
+  // Prep sheet table — reconcile in-place when same shop (zero flicker), animate only on shop switch
   const tbody = $("prep-table-body");
-  tbody.replaceChildren();
+  const prepKey = res.forecasts.map((f) => f.skuId).join("|");
+  if (tbody.dataset.skuKey !== prepKey) {
+    tbody.dataset.skuKey = prepKey;
+    tbody.replaceChildren();
+    res.forecasts.forEach((f, idx) => {
+      const tr = document.createElement("tr");
+      tr.className = "anim-row";
+      tr.style.animationDelay = `${idx * 35}ms`;
+      tr.addEventListener("mouseenter", () => shelf3d.setExternalHighlight(idx));
+      tr.addEventListener("mouseleave", () => shelf3d.setExternalHighlight(-1));
+
+      const tdItem = document.createElement("td");
+      const nameDiv = el("div", "", f.name);
+      const subDiv = el("div", "sku-sub", "");
+      tdItem.append(nameDiv, subDiv);
+
+      const tdExp = el("td", "num", "");
+      const tdOpt = el("td", "num val-pos", "");
+      const tdDelta = el("td", "num", "");
+      const tdCr = el("td", "num", "");
+
+      tr._refs = { nameDiv, subDiv, tdExp, tdOpt, tdDelta, tdCr };
+      tr.append(tdItem, tdExp, tdOpt, tdDelta, tdCr);
+      tbody.appendChild(tr);
+    });
+  }
   res.forecasts.forEach((f, idx) => {
-    const tr = document.createElement("tr");
-    tr.className = "anim-row";
-    tr.style.animationDelay = `${idx * 35}ms`;
-    tr.addEventListener("mouseenter", () => shelf3d.setExternalHighlight(idx));
-    tr.addEventListener("mouseleave", () => shelf3d.setExternalHighlight(-1));
-
-    const tdItem = document.createElement("td");
-    tdItem.append(el("div", "", f.name));
-    tdItem.append(el("div", "sku-sub", `${f.category} · ${fmtMoney(f.price)}`));
-
-    const tdExp = el("td", "num", `${f.muTomorrow} ± ${f.sigmaHat}`);
-    const tdOpt = el("td", "num val-pos", `${f.optimalQ}`);
+    const tr = tbody.children[idx];
+    if (!tr || !tr._refs) return;
+    const { nameDiv, subDiv, tdExp, tdOpt, tdDelta, tdCr } = tr._refs;
+    nameDiv.textContent = f.name;
+    subDiv.textContent = `${f.category} · ${fmtMoney(f.price)}`;
+    tdExp.textContent = `${f.muTomorrow} ± ${f.sigmaHat}`;
+    tdOpt.textContent = `${f.optimalQ}`;
     const deltaSign = f.deltaUnits > 0 ? `+${f.deltaUnits}` : String(f.deltaUnits);
-    const deltaCls = f.deltaUnits < 0 ? "num val-pos" : f.deltaUnits > 0 ? "num val-accent" : "num";
-    const tdDelta = el("td", deltaCls, `${deltaSign}`);
-    const tdCr = el("td", "num", `${f.criticalRatio}%`);
-
-    tr.append(tdItem, tdExp, tdOpt, tdDelta, tdCr);
-    tbody.appendChild(tr);
+    tdDelta.className = f.deltaUnits < 0 ? "num val-pos" : f.deltaUnits > 0 ? "num val-accent" : "num";
+    tdDelta.textContent = deltaSign;
+    tdCr.textContent = `${f.criticalRatio}%`;
   });
 
   // Chronological out-of-sample backtest table
@@ -336,73 +353,101 @@ function renderMargins(marginRes) {
     b.classList.toggle("active", Number(b.dataset.comm) === appState.commissionPct);
   });
 
+  // Reconcile delivery ledger rows in-place when scrubbing sliders (zero flicker, smooth bar transitions)
   const tbody = $("margin-grid");
-  tbody.replaceChildren();
+  const marginKey = marginRes.items.map((i) => i.skuId).join("|");
+  if (tbody.dataset.skuKey !== marginKey) {
+    tbody.dataset.skuKey = marginKey;
+    tbody.replaceChildren();
+    marginRes.items.forEach((item, idx) => {
+      const tr = document.createElement("tr");
+      tr.className = "anim-row";
+      tr.style.animationDelay = `${idx * 35}ms`;
+
+      const tdName = document.createElement("td");
+      const head = el("div", "sku-cell-head");
+      const dot = el("span", "status-dot");
+      const nameSpan = el("span", "", item.name);
+      head.append(dot, nameSpan);
+      const subCost = el("div", "sku-sub", "");
+      tdName.append(head, subCost);
+
+      const tdInShop = el("td", "num val-pos", "");
+
+      const tdDeliv = document.createElement("td");
+      const delivVal = el("div", "", "");
+      const delivSub = el("div", "sku-sub", "");
+      tdDeliv.append(delivVal, delivSub);
+
+      const tdBar = document.createElement("td");
+      const bar = el("div", "split-bar");
+      const sCogs = el("div", "split-seg cogs");
+      const sFee = el("div", "split-seg fee");
+      const sNet = el("div", "split-seg net-pos");
+      bar.append(sCogs, sFee, sNet);
+      const feeSub = el("div", "sku-sub", "");
+      tdBar.append(bar, feeSub);
+
+      const tdAct = el("td", "margin-action-cell");
+
+      tr._refs = { dot, nameSpan, subCost, tdInShop, tdDeliv, delivVal, delivSub, sCogs, sFee, sNet, feeSub, tdAct };
+      tr.append(tdName, tdInShop, tdDeliv, tdBar, tdAct);
+      tbody.appendChild(tr);
+    });
+  }
 
   marginRes.items.forEach((item, idx) => {
-    const tr = document.createElement("tr");
-    tr.className = `anim-row${item.status === "bleeding" ? " is-bleeding" : ""}`;
-    tr.style.animationDelay = `${idx * 35}ms`;
+    const tr = tbody.children[idx];
+    if (!tr || !tr._refs) return;
+    const { dot, nameSpan, subCost, tdInShop, tdDeliv, delivVal, delivSub, sCogs, sFee, sNet, feeSub, tdAct } = tr._refs;
 
-    // Col 1: SKU name + subtle 6px status dot + cost/pack meta
-    const tdName = document.createElement("td");
-    const head = el("div", "sku-cell-head");
-    head.append(el("span", `status-dot ${item.status}`), el("span", "", item.name));
-    tdName.append(
-      head,
-      el("div", "sku-sub", `Retail ${fmtMoney(item.price)} · Cost ${fmtMoney(item.effectiveCost)} · Pack ${fmtMoney(item.packaging)}`)
-    );
+    tr.classList.toggle("is-bleeding", item.status === "bleeding");
+    dot.className = `status-dot ${item.status}`;
+    nameSpan.textContent = item.name;
+    subCost.textContent = `Retail ${fmtMoney(item.price)} · Cost ${fmtMoney(item.effectiveCost)} · Pack ${fmtMoney(item.packaging)}`;
+    tdInShop.textContent = fmtMoney(item.dineInProfit, true);
 
-    // Col 2: In-shop net profit
-    const tdInShop = el("td", "num val-pos", fmtMoney(item.dineInProfit, true));
-
-    // Col 3: Delivery net profit + % margin
     const delivCls = item.status === "bleeding" ? "val-neg" : item.status === "thin" ? "val-accent" : "val-pos";
-    const tdDeliv = document.createElement("td");
     tdDeliv.className = `num ${delivCls}`;
-    tdDeliv.append(el("div", "", fmtMoney(item.deliveryProfit, true)));
-    tdDeliv.append(el("div", "sku-sub", `${item.deliveryMarginPct}% margin`));
+    delivVal.textContent = fmtMoney(item.deliveryProfit, true);
+    delivSub.textContent = `${item.deliveryMarginPct}% margin`;
 
-    // Col 4: Single proportional ticket breakdown bar (COGS+Pack | App Fee | Net Profit)
-    const tdBar = document.createElement("td");
     const totalDenom = Math.max(item.price, item.effectiveCost + item.packaging + item.commissionCut + (item.paymentFee || 0.3));
     const cogsPct = Math.min(100, Math.round(((item.effectiveCost + item.packaging) / totalDenom) * 100));
     const feePct = Math.min(100 - cogsPct, Math.round(((item.commissionCut + (item.paymentFee || 0.3)) / totalDenom) * 100));
     const netPct = Math.max(0, 100 - cogsPct - feePct);
 
-    const bar = el("div", "split-bar");
-    const sCogs = el("div", "split-seg cogs");
     sCogs.style.width = `${cogsPct}%`;
-    const sFee = el("div", "split-seg fee");
     sFee.style.width = `${feePct}%`;
-    const sNet = el("div", `split-seg ${item.status === "bleeding" ? "net-neg" : item.status === "thin" ? "net-warn" : "net-pos"}`);
+    sNet.className = `split-seg ${item.status === "bleeding" ? "net-neg" : item.status === "thin" ? "net-warn" : "net-pos"}`;
     sNet.style.width = `${item.deliveryProfit <= 0 ? 0 : netPct}%`;
-    bar.append(sCogs, sFee, sNet);
-    tdBar.append(bar);
-    tdBar.append(el("div", "sku-sub", `App fee ${fmtMoney(item.commissionCut)}`));
+    feeSub.textContent = `App fee ${fmtMoney(item.commissionCut)}`;
 
-    // Col 5: Direct operational action
-    const tdAct = el("td", "margin-action-cell");
-    if (item.status === "bleeding") {
-      tdAct.append(document.createTextNode("Losing cash. Set delivery to "));
-      tdAct.append(el("strong", "val-neg", fmtMoney(item.safeDeliveryPrice)));
-      tdAct.append(document.createTextNode(` (+${item.markupPct}%) or pickup only`));
-    } else if (item.status === "thin") {
-      tdAct.append(document.createTextNode("Thin margin. Target "));
-      tdAct.append(el("strong", "val-accent", fmtMoney(item.safeDeliveryPrice)));
-      tdAct.append(document.createTextNode(" on delivery apps"));
-    } else {
-      tdAct.append(document.createTextNode("Healthy on delivery apps"));
+    const actSig = `${item.status}|${item.safeDeliveryPrice}|${item.markupPct}|${appState.currency}`;
+    if (tdAct.dataset.sig !== actSig) {
+      tdAct.dataset.sig = actSig;
+      tdAct.replaceChildren();
+      if (item.status === "bleeding") {
+        tdAct.append(
+          document.createTextNode("Losing cash. Set delivery to "),
+          el("strong", "val-neg", fmtMoney(item.safeDeliveryPrice)),
+          document.createTextNode(` (+${item.markupPct}%) or pickup only`)
+        );
+      } else if (item.status === "thin") {
+        tdAct.append(
+          document.createTextNode("Thin margin. Target "),
+          el("strong", "val-accent", fmtMoney(item.safeDeliveryPrice)),
+          document.createTextNode(" on delivery apps")
+        );
+      } else {
+        tdAct.append(document.createTextNode("Healthy on delivery apps"));
+      }
     }
-
-    tr.append(tdName, tdInShop, tdDeliv, tdBar, tdAct);
-    tbody.appendChild(tr);
   });
 }
 
 function renderRescue() {
   const steppers = $("rescue-steppers");
-  steppers.replaceChildren();
 
   const plan = buildSurplusRescuePlan(
     appState.shop.name,
@@ -413,43 +458,51 @@ function renderRescue() {
   );
   appState.lastRescue = plan;
 
-  for (const sku of appState.shop.skus) {
+  const rescueKey = appState.shop.skus.map((s) => s.id).join("|");
+  if (steppers.dataset.skuKey !== rescueKey) {
+    steppers.dataset.skuKey = rescueKey;
+    steppers.replaceChildren();
+    for (const sku of appState.shop.skus) {
+      const row = el("div", "stepper-row");
+      const info = document.createElement("div");
+      const nameDiv = el("div", "", sku.name);
+      const subDiv = el("div", "sku-sub", "");
+      info.append(nameDiv, subDiv);
+
+      const ctrl = el("div", "stepper-ctrl");
+      const minus = el("button", "step-btn", "−");
+      minus.type = "button";
+      minus.setAttribute("aria-label", `Decrease ${sku.name}`);
+      minus.addEventListener("click", () => {
+        appState.leftovers[sku.id] = Math.max(0, (appState.leftovers[sku.id] ?? 0) - 1);
+        renderRescue();
+      });
+      const val = el("span", "step-qty", "0");
+      const plus = el("button", "step-btn", "+");
+      plus.type = "button";
+      plus.setAttribute("aria-label", `Increase ${sku.name}`);
+      plus.addEventListener("click", () => {
+        appState.leftovers[sku.id] = Math.min(200, (appState.leftovers[sku.id] ?? 0) + 1);
+        renderRescue();
+      });
+      ctrl.append(minus, val, plus);
+      row._refs = { nameDiv, subDiv, val };
+      row.append(info, ctrl);
+      steppers.appendChild(row);
+    }
+  }
+
+  appState.shop.skus.forEach((sku, idx) => {
+    const row = steppers.children[idx];
+    if (!row || !row._refs) return;
     const qty = appState.leftovers[sku.id] ?? 0;
     const matchLine = plan.lines.find((l) => l.skuId === sku.id);
-    const row = el("div", "stepper-row");
-
-    const info = document.createElement("div");
-    info.append(el("div", "", sku.name));
-    info.append(
-      el(
-        "div",
-        "sku-sub",
-        matchLine
-          ? `Rescue ${fmtMoney(matchLine.rescuePrice)}${matchLine.hitFloor ? " (floor protected)" : ""} · was ${fmtMoney(sku.price)}`
-          : `Retail ${fmtMoney(sku.price)}`
-      )
-    );
-
-    const ctrl = el("div", "stepper-ctrl");
-    const minus = el("button", "step-btn", "−");
-    minus.type = "button";
-    minus.setAttribute("aria-label", `Decrease ${sku.name}`);
-    minus.addEventListener("click", () => {
-      appState.leftovers[sku.id] = Math.max(0, (appState.leftovers[sku.id] ?? 0) - 1);
-      renderRescue();
-    });
-    const val = el("span", "step-qty", String(qty));
-    const plus = el("button", "step-btn", "+");
-    plus.type = "button";
-    plus.setAttribute("aria-label", `Increase ${sku.name}`);
-    plus.addEventListener("click", () => {
-      appState.leftovers[sku.id] = Math.min(200, (appState.leftovers[sku.id] ?? 0) + 1);
-      renderRescue();
-    });
-    ctrl.append(minus, val, plus);
-    row.append(info, ctrl);
-    steppers.appendChild(row);
-  }
+    row._refs.nameDiv.textContent = sku.name;
+    row._refs.subDiv.textContent = matchLine
+      ? `Rescue ${fmtMoney(matchLine.rescuePrice)}${matchLine.hitFloor ? " (floor protected)" : ""} · was ${fmtMoney(sku.price)}`
+      : `Retail ${fmtMoney(sku.price)}`;
+    row._refs.val.textContent = String(qty);
+  });
 
   $("rescue-discount-lbl").textContent = `${plan.discountPct}% off`;
   $("lbl-disc-val").textContent = `${plan.discountPct}%`;
@@ -712,16 +765,26 @@ function wireEvents() {
     handleCsvInput(payload, "Uploaded shop CSV");
   });
 
+  function recomputeMarginsOnly() {
+    const margins = analyzeDeliveryMargins(appState.shop.skus, {
+      commissionRate: appState.commissionPct / 100,
+      paymentFee: appState.shop.defaultPaymentFee || 0.30,
+      inflationPct: appState.inflationPct
+    });
+    appState.lastMargins = margins;
+    renderMargins(margins);
+  }
+
   $("rng-commission").addEventListener("input", (e) => {
     appState.commissionPct = Number(e.target.value);
-    recomputeAndRenderAll();
+    recomputeMarginsOnly();
   });
 
   document.querySelectorAll("#comm-presets .seg-btn").forEach((b) => {
     b.addEventListener("click", () => {
       appState.commissionPct = Number(b.dataset.comm);
       $("rng-commission").value = String(appState.commissionPct);
-      recomputeAndRenderAll();
+      recomputeMarginsOnly();
     });
   });
 

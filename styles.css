@@ -978,7 +978,8 @@ input[type="range"] {
 }
 
 .margin-table td {
-  padding: 14px 10px;
+  padding: 12px 10px;
+  height: 70px;
   border-bottom: 1px solid var(--hairline);
   vertical-align: middle;
 }
@@ -1014,6 +1015,7 @@ input[type="range"] {
   height: 6px;
   border-radius: 99px;
   flex-shrink: 0;
+  transition: background-color 180ms var(--ease);
 }
 
 .status-dot.healthy { background: var(--positive); }
@@ -1032,7 +1034,7 @@ input[type="range"] {
 
 .split-seg {
   height: 100%;
-  transition: width 240ms var(--ease);
+  transition: width 160ms var(--ease), background-color 180ms var(--ease);
 }
 
 .split-seg.cogs { background: #5a5248; }
@@ -1065,7 +1067,8 @@ input[type="range"] {
 .margin-action-cell {
   font-size: 13px;
   color: var(--text-2);
-  min-width: 210px;
+  width: 270px;
+  min-width: 220px;
 }
 
 .margin-action-cell strong {
