@@ -77,6 +77,40 @@ function el(tag, className, text) {
   return node;
 }
 
+const tweenRegistry = new Map();
+function tweenMetric(elementId, targetVal, formatter) {
+  const node = $(elementId);
+  if (!node) return;
+  const prev = tweenRegistry.has(elementId) ? tweenRegistry.get(elementId).val : targetVal;
+  if (tweenRegistry.has(elementId) && tweenRegistry.get(elementId).raf) {
+    cancelAnimationFrame(tweenRegistry.get(elementId).raf);
+  }
+  if (!Number.isFinite(prev) || !Number.isFinite(targetVal) || Math.abs(targetVal - prev) < 0.001) {
+    tweenRegistry.set(elementId, { val: targetVal, raf: null });
+    node.textContent = formatter(targetVal);
+    return;
+  }
+  const start = performance.now();
+  const dur = 260;
+  const state = { val: prev, raf: null };
+  tweenRegistry.set(elementId, state);
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / dur);
+    const eased = 1 - Math.pow(1 - t, 3);
+    const cur = prev + (targetVal - prev) * eased;
+    state.val = cur;
+    node.textContent = formatter(cur);
+    if (t < 1) {
+      state.raf = requestAnimationFrame(step);
+    } else {
+      state.val = targetVal;
+      state.raf = null;
+      node.textContent = formatter(targetVal);
+    }
+  };
+  state.raf = requestAnimationFrame(step);
+}
+
 function initLeftoversFromShop(shop) {
   const map = Object.create(null);
   for (const sku of shop.skus) {
@@ -140,12 +174,18 @@ function renderShopList() {
     list.appendChild(btn);
   });
 
-  const upBtn = el("button", `sb-item${appState.activeShopId === "custom" ? " active" : ""}`);
+  const csvOpen = $("csv-drawer") && $("csv-drawer").classList.contains("open");
+  const upBtn = el("button", `sb-item${appState.activeShopId === "custom" || csvOpen ? " active" : ""}`);
   upBtn.type = "button";
   const dot = el("span", "sb-dot");
   upBtn.append(dot, el("span", "", "Upload POS CSV"));
   upBtn.addEventListener("click", () => {
-    $("csv-drawer").classList.toggle("open");
+    const drawer = $("csv-drawer");
+    drawer.classList.add("open");
+    renderShopList();
+    drawer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const ta = $("csv-paste-input");
+    if (ta) setTimeout(() => ta.focus({ preventScroll: true }), 180);
   });
   list.appendChild(upBtn);
 }
@@ -197,12 +237,12 @@ function renderPrepAndBacktest(res) {
   $("wb-shop-title").textContent = appState.shop.name;
   $("wb-shop-sub").textContent = `Trained on Days 1–${res.trainDays}, evaluated out-of-sample on unseen Days ${res.trainDays + 1}–${res.trainDays + res.testDays} in ${res.elapsedMs} ms`;
 
-  $("kpi-profit-lift").textContent = fmtMoneyWhole(res.backtest.monthlyProfitLift, true);
+  tweenMetric("kpi-profit-lift", res.backtest.monthlyProfitLift, (v) => fmtMoneyWhole(v, true));
   const takarRow = res.backtest.rows[0];
   const gutRow = res.backtest.rows[3];
-  $("kpi-waste-rate").textContent = `${takarRow.wasteRatePct}%`;
+  tweenMetric("kpi-waste-rate", takarRow.wasteRatePct, (v) => `${v.toFixed(1)}%`);
   $("kpi-waste-baseline").textContent = `down from ${gutRow.wasteRatePct}%`;
-  $("kpi-kg-saved").textContent = `${res.backtest.monthlyWasteKgSaved} kg`;
+  tweenMetric("kpi-kg-saved", res.backtest.monthlyWasteKgSaved, (v) => `${v.toFixed(1)} kg`);
 
   $("prep-total-badge").textContent = `${res.summary.totalOptimalUnits} units · ${fmtMoneyWhole(res.summary.totalProjectedProfit)} est. profit`;
   $("prep-plain-summary").textContent =
@@ -213,11 +253,16 @@ function renderPrepAndBacktest(res) {
   shelf3d.setCurrency(appState.currency, appState.shop.fxIdr || 15800);
   shelf3d.update(res.forecasts);
 
-  // Prep sheet table — quiet aligned columns, no badge clutter
+  // Prep sheet table — quiet aligned columns + interactive hover sync with 3D counter + subtle wave reveal
   const tbody = $("prep-table-body");
   tbody.replaceChildren();
-  for (const f of res.forecasts) {
+  res.forecasts.forEach((f, idx) => {
     const tr = document.createElement("tr");
+    tr.className = "anim-row";
+    tr.style.animationDelay = `${idx * 35}ms`;
+    tr.addEventListener("mouseenter", () => shelf3d.setExternalHighlight(idx));
+    tr.addEventListener("mouseleave", () => shelf3d.setExternalHighlight(-1));
+
     const tdItem = document.createElement("td");
     tdItem.append(el("div", "", f.name));
     tdItem.append(el("div", "sku-sub", `${f.category} · ${fmtMoney(f.price)}`));
@@ -231,7 +276,7 @@ function renderPrepAndBacktest(res) {
 
     tr.append(tdItem, tdExp, tdOpt, tdDelta, tdCr);
     tbody.appendChild(tr);
-  }
+  });
 
   // Chronological out-of-sample backtest table
   $("bt-meta").textContent = `Trained strictly on Days 1–${res.trainDays} · Evaluated on unseen Days ${res.trainDays + 1}–${res.trainDays + res.testDays}`;
@@ -268,52 +313,68 @@ function renderMargins(marginRes) {
     b.classList.toggle("active", Number(b.dataset.comm) === appState.commissionPct);
   });
 
-  const grid = $("margin-grid");
-  grid.replaceChildren();
-  const maxRef = Math.max(2, ...marginRes.items.map((i) => Math.max(i.dineInProfit, Math.abs(i.deliveryProfit))));
+  const tbody = $("margin-grid");
+  tbody.replaceChildren();
 
-  for (const item of marginRes.items) {
-    const row = el("div", `margin-row ${item.status}`);
+  marginRes.items.forEach((item, idx) => {
+    const tr = document.createElement("tr");
+    tr.className = `anim-row${item.status === "bleeding" ? " is-bleeding" : ""}`;
+    tr.style.animationDelay = `${idx * 35}ms`;
 
-    const colName = document.createElement("div");
-    colName.append(el("div", "", item.name));
-    colName.append(el("div", "sku-sub", `Retail ${fmtMoney(item.price)} · Cost ${fmtMoney(item.effectiveCost)} · Pack ${fmtMoney(item.packaging)}`));
-
-    const bars = el("div", "mbar-group");
-    const makeLine = (label, val, tone) => {
-      const line = el("div", "mbar-line");
-      line.append(el("span", "", label));
-      const track = el("div", "mbar-track");
-      const fill = el("div", `mbar-fill ${tone}`);
-      const ratio = Math.max(0.04, Math.min(1, Math.abs(val) / maxRef));
-      fill.style.transform = `scaleX(${ratio.toFixed(3)})`;
-      track.append(fill);
-      const valSpan = el("span", `num ${val <= 0 ? "val-neg" : ""}`, fmtMoney(val, true));
-      valSpan.style.textAlign = "right";
-      valSpan.style.fontFamily = "var(--mono)";
-      line.append(track, valSpan);
-      return line;
-    };
-
-    const barTone = item.status === "bleeding" ? "neg" : item.status === "thin" ? "warn" : "pos";
-    bars.append(
-      makeLine("In-shop", item.dineInProfit, "pos"),
-      makeLine(`Delivery ${marginRes.commissionPct}%`, item.deliveryProfit, barTone)
+    // Col 1: SKU name + subtle 6px status dot + cost/pack meta
+    const tdName = document.createElement("td");
+    const head = el("div", "sku-cell-head");
+    head.append(el("span", `status-dot ${item.status}`), el("span", "", item.name));
+    tdName.append(
+      head,
+      el("div", "sku-sub", `Retail ${fmtMoney(item.price)} · Cost ${fmtMoney(item.effectiveCost)} · Pack ${fmtMoney(item.packaging)}`)
     );
 
-    const note = el(
-      "div",
-      "margin-note",
-      item.status === "bleeding"
-        ? `Losing ${fmtMoney(Math.abs(item.deliveryProfit))} per delivery order. Raise delivery menu price to ${fmtMoney(item.safeDeliveryPrice)} (+${item.markupPct}%) or keep direct pickup only.`
-        : item.status === "thin"
-          ? `Commission (${fmtMoney(item.commissionCut)}) leaves ${item.deliveryMarginPct}% net margin. Target delivery price: ${fmtMoney(item.safeDeliveryPrice)}.`
-          : `Healthy after ${marginRes.commissionPct}% commission (${item.deliveryMarginPct}% net margin).`
-    );
+    // Col 2: In-shop net profit
+    const tdInShop = el("td", "num val-pos", fmtMoney(item.dineInProfit, true));
 
-    row.append(colName, bars, note);
-    grid.appendChild(row);
-  }
+    // Col 3: Delivery net profit + % margin
+    const delivCls = item.status === "bleeding" ? "val-neg" : item.status === "thin" ? "val-accent" : "val-pos";
+    const tdDeliv = document.createElement("td");
+    tdDeliv.className = `num ${delivCls}`;
+    tdDeliv.append(el("div", "", fmtMoney(item.deliveryProfit, true)));
+    tdDeliv.append(el("div", "sku-sub", `${item.deliveryMarginPct}% margin`));
+
+    // Col 4: Single proportional ticket breakdown bar (COGS+Pack | App Fee | Net Profit)
+    const tdBar = document.createElement("td");
+    const totalDenom = Math.max(item.price, item.effectiveCost + item.packaging + item.commissionCut + (item.paymentFee || 0.3));
+    const cogsPct = Math.min(100, Math.round(((item.effectiveCost + item.packaging) / totalDenom) * 100));
+    const feePct = Math.min(100 - cogsPct, Math.round(((item.commissionCut + (item.paymentFee || 0.3)) / totalDenom) * 100));
+    const netPct = Math.max(0, 100 - cogsPct - feePct);
+
+    const bar = el("div", "split-bar");
+    const sCogs = el("div", "split-seg cogs");
+    sCogs.style.width = `${cogsPct}%`;
+    const sFee = el("div", "split-seg fee");
+    sFee.style.width = `${feePct}%`;
+    const sNet = el("div", `split-seg ${item.status === "bleeding" ? "net-neg" : item.status === "thin" ? "net-warn" : "net-pos"}`);
+    sNet.style.width = `${item.deliveryProfit <= 0 ? 0 : netPct}%`;
+    bar.append(sCogs, sFee, sNet);
+    tdBar.append(bar);
+    tdBar.append(el("div", "sku-sub", `App fee ${fmtMoney(item.commissionCut)}`));
+
+    // Col 5: Direct operational action
+    const tdAct = el("td", "margin-action-cell");
+    if (item.status === "bleeding") {
+      tdAct.append(document.createTextNode("Losing cash. Set delivery to "));
+      tdAct.append(el("strong", "val-neg", fmtMoney(item.safeDeliveryPrice)));
+      tdAct.append(document.createTextNode(` (+${item.markupPct}%) or pickup only`));
+    } else if (item.status === "thin") {
+      tdAct.append(document.createTextNode("Thin margin. Target "));
+      tdAct.append(el("strong", "val-accent", fmtMoney(item.safeDeliveryPrice)));
+      tdAct.append(document.createTextNode(" on delivery apps"));
+    } else {
+      tdAct.append(document.createTextNode("Healthy on delivery apps"));
+    }
+
+    tr.append(tdName, tdInShop, tdDeliv, tdBar, tdAct);
+    tbody.appendChild(tr);
+  });
 }
 
 function renderRescue() {
@@ -369,9 +430,9 @@ function renderRescue() {
 
   $("rescue-discount-lbl").textContent = `${plan.discountPct}% off`;
   $("lbl-disc-val").textContent = `${plan.discountPct}%`;
-  $("rkpi-cash").textContent = fmtMoney(plan.totalRescueCash);
-  $("rkpi-kg").textContent = `${plan.totalFoodKg.toFixed(1)} kg`;
-  $("rkpi-co2").textContent = `${plan.co2SavedKg.toFixed(1)} kg`;
+  tweenMetric("rkpi-cash", plan.totalRescueCash, (v) => fmtMoney(v));
+  tweenMetric("rkpi-kg", plan.totalFoodKg, (v) => `${v.toFixed(1)} kg`);
+  tweenMetric("rkpi-co2", plan.co2SavedKg, (v) => `${v.toFixed(1)} kg`);
   $("rescue-whatsapp").value = appState.waLang === "id" ? plan.whatsappId : plan.whatsappEn;
 
   renderRescuePosterCanvas($("rescue-poster-canvas"), plan, appState.currency, appState.shop.fxIdr || 15800);
@@ -544,11 +605,13 @@ function wireEvents() {
 
   $("btn-hero-upload").addEventListener("click", () => {
     $("csv-drawer").classList.add("open");
+    renderShopList();
     $("workbench").scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   $("btn-close-csv").addEventListener("click", () => {
     $("csv-drawer").classList.remove("open");
+    renderShopList();
   });
 
   $("btn-reset-3d").addEventListener("click", () => shelf3d.resetView());

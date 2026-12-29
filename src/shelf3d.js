@@ -201,6 +201,14 @@ export class ShelfVisualizer3D {
     this.startLoop();
   }
 
+  setExternalHighlight(idx) {
+    const next = Number.isInteger(idx) ? idx : -1;
+    if (next !== this.hoveredIdx) {
+      this.hoveredIdx = next;
+      this._scheduleDraw();
+    }
+  }
+
   setCurrency(mode, fxIdr = 15800) {
     this.currencyMode = mode === "IDR" ? "IDR" : "USD";
     this.fxIdr = fxIdr;

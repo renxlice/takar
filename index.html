@@ -291,7 +291,30 @@
               </div>
             </div>
 
-            <div id="margin-grid" class="margin-list"></div>
+            <div class="margin-sheet">
+              <div class="card-top">
+                <h3 class="card-title">Per-order delivery contribution ledger</h3>
+                <div class="split-legend" aria-hidden="true">
+                  <span><i class="split-swatch" style="background:#5a5248;"></i>Cost &amp; pack</span>
+                  <span><i class="split-swatch" style="background:var(--accent);"></i>App fee</span>
+                  <span><i class="split-swatch" style="background:var(--positive);"></i>Net margin</span>
+                </div>
+              </div>
+              <div class="table-scroll">
+                <table class="margin-table">
+                  <thead>
+                    <tr>
+                      <th>Menu item</th>
+                      <th class="num">In-shop</th>
+                      <th class="num">Delivery</th>
+                      <th>Ticket breakdown</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="margin-grid"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
 
           <!-- === VIEW 3: 6:00 PM CLOSING SURPLUS RESCUE === -->
