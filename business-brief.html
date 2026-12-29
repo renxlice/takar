@@ -6,7 +6,7 @@
   <style>
     @page {
       size: letter;
-      margin: 0.32in 0.48in 0.30in;
+      margin: 0.28in 0.46in 0.26in;
     }
     * { box-sizing: border-box; }
     body {
@@ -14,8 +14,8 @@
       color: #181512;
       background: #ffffff;
       font-family: Georgia, "Charter", "Palatino Linotype", "Times New Roman", serif;
-      font-size: 8.05pt;
-      line-height: 1.31;
+      font-size: 7.85pt;
+      line-height: 1.28;
     }
     @media screen {
       body {
@@ -212,10 +212,10 @@
 
   <h2>Who faces the problem, and how we know it is real</h2>
   <p>
-    Independent neighborhood bakeries, campus coffee and lunch kiosks, and small corner produce markets (1 to 3 storefronts, 10 to 30 same-day perishable items) lose profit on both sides of the counter every week. On quiet rainy weekdays, trays of fresh pastries and prepared rice bowls go unsold and enter the trash at closing; on sunny weekends, top-selling items run out before noon. Published food-system research shows how severe this gap is. The UNEP Food Waste Index Report (2024) estimates 1.052 billion tonnes of consumer-level food waste annually, of which <strong>421 million tonnes</strong> occur inside food service (290M) and retail (131M). ReFED finds that bakeries and cafés lose <strong>8% to 12% of purchased food</strong> (2% to 4% of gross revenue), driven mainly by over-prep (25% to 30%) and over-buying (up to 35%).
+    Independent neighborhood bakeries, campus coffee and lunch kiosks, and small corner produce markets (1 to 3 storefronts, 10 to 30 same-day perishable items) lose profit on both sides of the counter every week. On quiet rainy weekdays, trays of fresh pastries and prepared rice bowls go unsold and enter the trash at closing; on sunny weekends, top-selling items run out before noon. Verified published research quantifies the scale of this squeeze: the <strong>UNEP Food Waste Index Report (2024)</strong> estimates 1.05 billion tonnes of consumer-level food waste annually (2022 data), of which <strong>421 million tonnes (40%)</strong> occur directly inside food service (290M) and retail (131M). <strong>ReFED</strong> commercial food-waste analyses consistently identify bakery and fresh prepared foods as high-surplus categories losing roughly <strong>10% to 12% of departmental stock</strong> without demand forecasting or dynamic markdowns.
   </p>
   <p>
-    At the same time, National Restaurant Association benchmarks show median net margins at independent shops hovering between <strong>2.8% and 5%</strong> after more than <strong>30% to 35% cumulative wholesale input inflation</strong> since 2019, while DoorDash, Uber Eats, and GrabFood take <strong>15% to 30% commission</strong> per order (30% to 40% total cost once packaging and payment fees are counted). Informal conversations with five independent bakery, coffee, and lunch-counter operators near university neighborhoods in Jakarta confirmed the same day-to-day reality: every owner guesses morning batch sizes on paper, marks down leftovers ad hoc at closing, avoids uploading raw daily sales to cloud software, and had at least one popular delivery item losing cash per order without realizing it. <em>(No operator names, contact details, or private figures are published.)</em>
+    Meanwhile, <strong>National Restaurant Association</strong> benchmarks place independent restaurant pre-tax profit margins at just <strong>3% to 5%</strong> (with post-pandemic medians around 2.8% full-service and 4.0% limited-service) after a <strong>35% jump in wholesale food costs</strong> and <strong>36% rise in total operating expenses</strong> since 2019. Public merchant fee tiers from <strong>DoorDash</strong> (Basic 15%, Plus 25%, Premier 30%), <strong>Uber Eats</strong> (Lite 20%, Plus 25–30%, Premium 30%), and <strong>GrabFood</strong> (20–30%) frequently push total delivery fulfillment costs above an item's contribution margin once packaging is included. <em>(Honest scope note: problem evidence in this 7-day build comes strictly from these published sources; in-person operator interviews and real-store POS trials are planned for Month 1 below.)</em>
   </p>
 
   <h2>What shops use today, and why Takar is better</h2>
@@ -237,13 +237,13 @@
       </tr>
       <tr>
         <td>Enterprise kitchen ERPs (MarketMan, 7shifts)</td>
-        <td>$199–$400 / month per store</td>
-        <td>Priced for chains; requires cloud POS integration and sharing private ledgers.</td>
+        <td>$249–$449+ / month per store (+ setup)</td>
+        <td>Priced for multi-unit chains; requires annual contracts and cloud POS sharing.</td>
         <td>Free core ($0) and $14/mo Plus; works from any POS CSV export with 0 bytes uploaded.</td>
       </tr>
       <tr>
         <td>Surplus-bag marketplaces (Too Good To Go)</td>
-        <td>$1.79–$3+ per rescued bag</td>
+        <td>Per-bag fee on ~33% retail bags</td>
         <td>Reacts only after over-baking already happened; unavailable in most towns.</td>
         <td>Prevents morning over-prep first, then generates floor-priced 6 PM rescue posters at 0% fee.</td>
       </tr>
@@ -256,7 +256,7 @@
     </tbody>
   </table>
   <p>
-    <strong>Reproducible evidence:</strong> Evaluated chronologically on three realistic 28-day shop datasets (trained strictly on Days 1–21, tested on unseen Days 22–28 via <code>npm test</code>), Takar outperformed 7-Day Moving Average, Naive Yesterday Copy, and Gut-Feel (+15% buffer) across all three shops. On Sora Neighborhood Bakehouse, spoilage dropped from <strong>20.1% to 3.4%</strong>, lifting net profit by <strong>$572.85/week ($2,480/month)</strong> and keeping <strong>250.7 kg/month</strong> of fresh food out of landfill.
+    <strong>Reproducible synthetic backtest:</strong> Evaluated chronologically on three deterministic synthetic 28-day shop datasets (seeded via <code>mulberry32</code> so any judge can verify via <code>npm test</code>; trained strictly on Days 1–21, tested on unseen Days 22–28), Takar beat 7-Day Moving Average, Naive Yesterday Copy, and Gut-Feel (+15% buffer) across all three profiles. On the Sora Bakehouse simulation, spoilage dropped from <strong>20.1% to 3.4%</strong>, lifting simulated net profit by <strong>$572.85/week ($2,480/month)</strong> and keeping <strong>250.7 kg/month</strong> of food out of landfill. Real shops can immediately upload their own POS CSV locally.
   </p>
 
   <div class="cols-2">
@@ -313,7 +313,7 @@
   </div>
 
   <footer class="footnotes">
-    <span>Sources: UNEP Food Waste Index Report (2024); ReFED Surplus Food Insights; National Restaurant Association Operations Benchmarks; public DoorDash, Uber Eats, and GrabFood fee schedules.</span>
+    <span>Sources: UNEP Food Waste Index Report (2024); ReFED; National Restaurant Association (2024–2025); FAO Food Wastage Footprint (~2.5 kg CO₂e/kg); public DoorDash, Uber Eats, GrabFood, MarketMan &amp; Too Good To Go fee schedules. Built solo with AI pair-coding assistance (Google Antigravity/Gemini).</span>
     <span style="white-space:nowrap;">MIT Open Source · github.com/renxlice/takar</span>
   </footer>
 </body>
