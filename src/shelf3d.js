@@ -217,7 +217,7 @@ export class ShelfVisualizer3D {
 
   update(forecasts) {
     const incoming = (forecasts || []).slice(0, 6).map((f) => ({
-      id: f.id,
+      id: f.skuId || f.id,
       name: f.name,
       category: f.category,
       optimalQ: f.optimalQ,

@@ -131,6 +131,11 @@ export function renderRescuePosterCanvas(canvas, rescuePlan, currencyMode = "USD
 
   const lines = (rescuePlan.lines || []).slice(0, 5);
   let y = cardTop + 114;
+  if (lines.length === 0) {
+    ctx.fillStyle = "#615A54";
+    ctx.font = "500 28px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.fillText("Add unsold counts on the left to build tonight's list.", 112, y + 80);
+  }
   for (const line of lines) {
     ctx.fillStyle = "#1A1614";
     ctx.font = "700 30px 'Plus Jakarta Sans', system-ui, sans-serif";

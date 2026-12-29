@@ -1,4 +1,4 @@
-const CACHE_NAME = "takar-v4-offline";
+const CACHE_NAME = "takar-v5-offline";
 const ASSETS = [
   "./",
   "./index.html",

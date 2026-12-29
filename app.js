@@ -235,14 +235,24 @@ function renderSegmentedControls() {
 
 function renderPrepAndBacktest(res) {
   $("wb-shop-title").textContent = appState.shop.name;
-  $("wb-shop-sub").textContent = `Trained on Days 1–${res.trainDays}, evaluated out-of-sample on unseen Days ${res.trainDays + 1}–${res.trainDays + res.testDays} in ${res.elapsedMs} ms`;
+  const hasBt = res.backtest && res.backtest.hasBacktest;
+  $("wb-shop-sub").textContent = hasBt
+    ? `Trained on Days 1–${res.trainDays}, evaluated out-of-sample on unseen Days ${res.trainDays + 1}–${res.trainDays + res.testDays} in ${res.elapsedMs} ms`
+    : `Trained on ${res.totalDays || 1} day(s) in ${res.elapsedMs} ms · Add 5+ distinct daily dates for chronological out-of-sample backtest`;
 
-  tweenMetric("kpi-profit-lift", res.backtest.monthlyProfitLift, (v) => fmtMoneyWhole(v, true));
   const takarRow = res.backtest.rows[0];
   const gutRow = res.backtest.rows[3];
-  tweenMetric("kpi-waste-rate", takarRow.wasteRatePct, (v) => `${v.toFixed(1)}%`);
-  $("kpi-waste-baseline").textContent = `down from ${gutRow.wasteRatePct}%`;
-  tweenMetric("kpi-kg-saved", res.backtest.monthlyWasteKgSaved, (v) => `${v.toFixed(1)} kg`);
+  if (hasBt) {
+    tweenMetric("kpi-profit-lift", res.backtest.monthlyProfitLift, (v) => fmtMoneyWhole(v, true));
+    tweenMetric("kpi-waste-rate", takarRow.wasteRatePct, (v) => `${v.toFixed(1)}%`);
+    $("kpi-waste-baseline").textContent = `down from ${gutRow.wasteRatePct}%`;
+    tweenMetric("kpi-kg-saved", res.backtest.monthlyWasteKgSaved, (v) => `${v.toFixed(1)} kg`);
+  } else {
+    $("kpi-profit-lift").textContent = "—";
+    $("kpi-waste-rate").textContent = "—";
+    $("kpi-waste-baseline").textContent = "need 5+ daily dates";
+    $("kpi-kg-saved").textContent = "—";
+  }
 
   $("prep-total-badge").textContent = `${res.summary.totalOptimalUnits} units · ${fmtMoneyWhole(res.summary.totalProjectedProfit)} est. profit`;
   $("prep-plain-summary").textContent =
@@ -279,24 +289,37 @@ function renderPrepAndBacktest(res) {
   });
 
   // Chronological out-of-sample backtest table
-  $("bt-meta").textContent = `Trained strictly on Days 1–${res.trainDays} · Evaluated on unseen Days ${res.trainDays + 1}–${res.trainDays + res.testDays}`;
-  $("bt-lift-pill").textContent = `${fmtMoney(res.backtest.weeklyProfitLift, true)}/wk vs gut-feel`;
+  $("bt-meta").textContent = hasBt
+    ? `Trained strictly on Days 1–${res.trainDays} · Evaluated on unseen Days ${res.trainDays + 1}–${res.trainDays + res.testDays}`
+    : "Upload at least 5 distinct daily dates per SKU to run chronological out-of-sample backtesting";
+  $("bt-lift-pill").textContent = hasBt
+    ? `${fmtMoney(res.backtest.weeklyProfitLift, true)}/wk vs gut-feel`
+    : "Forecast active · Backtest pending";
 
   const btBody = $("bt-table-body");
   btBody.replaceChildren();
-  res.backtest.rows.forEach((row, idx) => {
+  if (!hasBt) {
     const tr = document.createElement("tr");
-    if (idx === 0) tr.className = "row-highlight";
-    const tdName = el("td", idx === 0 ? "val-pos" : "", row.name);
-    tr.append(
-      tdName,
-      el("td", "num", fmtMoney(row.profit)),
-      el("td", "num", `${row.wasteRatePct}%`),
-      el("td", "num", `${row.stockoutRatePct}%`),
-      el("td", "num", `${row.wasteKg} kg`)
-    );
+    const td = el("td", "", "Tomorrow’s Ridge + Newsvendor bake sheet above is live. Add 5+ daily dates per SKU to unlock unseen-day backtesting.");
+    td.colSpan = 5;
+    td.style.color = "var(--text-muted)";
+    tr.appendChild(td);
     btBody.appendChild(tr);
-  });
+  } else {
+    res.backtest.rows.forEach((row, idx) => {
+      const tr = document.createElement("tr");
+      if (idx === 0) tr.className = "row-highlight";
+      const tdName = el("td", idx === 0 ? "val-pos" : "", row.name);
+      tr.append(
+        tdName,
+        el("td", "num", fmtMoney(row.profit)),
+        el("td", "num", `${row.wasteRatePct}%`),
+        el("td", "num", `${row.stockoutRatePct}%`),
+        el("td", "num", `${row.wasteKg} kg`)
+      );
+      btBody.appendChild(tr);
+    });
+  }
 }
 
 function renderMargins(marginRes) {
@@ -469,18 +492,29 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+let lastUploadedCsvFullText = "";
+let lastUploadedCsvPreview = "";
+
 function handleCsvInput(rawText, label) {
   const statusEl = $("csv-status");
   try {
     const parsed = parsePosCsv(rawText, label || "Uploaded local shop");
     appState.shop = parsed;
     appState.activeShopId = "custom";
+    if (parsed.detectedCurrency === "IDR") {
+      appState.currency = "IDR";
+      $("btn-cur-idr").classList.add("active");
+      $("btn-cur-usd").classList.remove("active");
+    }
     initLeftoversFromShop(parsed);
-    statusEl.style.color = "var(--positive)";
-    statusEl.textContent = `Loaded ${parsed.skus.length} SKUs (${parsed.rows.length} rows) locally — 0 bytes uploaded`;
     renderShopList();
     recomputeAndRenderAll();
-    showToast("Trained local forecaster from CSV");
+    const ms = appState.lastForecast ? appState.lastForecast.elapsedMs : 0;
+    const curNote = parsed.detectedCurrency === "IDR" ? " · IDR detected" : "";
+    statusEl.style.color = "var(--positive)";
+    statusEl.textContent = `Loaded ${parsed.skus.length} SKUs (${parsed.rows.length} rows) locally in ${ms} ms${curNote} — 0 bytes uploaded`;
+    if (appState.activeView === "proof") setActiveView("prep", false);
+    showToast(`Trained on ${parsed.skus.length} SKUs in ${ms} ms`);
   } catch (err) {
     statusEl.style.color = "var(--negative)";
     statusEl.textContent = err.message || "Could not parse CSV";
@@ -637,21 +671,32 @@ function wireEvents() {
   });
 
   function readUploadedCsvFile(file) {
+    const statusEl = $("csv-status");
     if (file.size > 5 * 1024 * 1024) {
-      $("csv-status").style.color = "var(--negative)";
-      $("csv-status").textContent = "File exceeds 5 MB safety limit";
+      statusEl.style.color = "var(--negative)";
+      statusEl.textContent = "File exceeds 5 MB safety limit";
       return;
     }
+    statusEl.style.color = "var(--text-muted)";
+    statusEl.textContent = `Reading ${file.name} locally…`;
     const reader = new FileReader();
+    reader.onerror = () => {
+      statusEl.style.color = "var(--negative)";
+      statusEl.textContent = "Could not read local file. Check permissions or export as plain .csv.";
+    };
     reader.onload = () => {
       const txt = String(reader.result || "");
-      $("csv-paste-input").value = txt.slice(0, 20000);
+      lastUploadedCsvFullText = txt;
+      lastUploadedCsvPreview = txt.slice(0, 20000);
+      $("csv-paste-input").value = lastUploadedCsvPreview;
       handleCsvInput(txt, file.name.replace(/\.[^.]+$/, ""));
     };
     reader.readAsText(file);
   }
 
   $("btn-load-sample-csv").addEventListener("click", () => {
+    lastUploadedCsvFullText = "";
+    lastUploadedCsvPreview = "";
     $("csv-paste-input").value = SAMPLE_CSV_TEMPLATE;
     handleCsvInput(SAMPLE_CSV_TEMPLATE, "Sample bakery CSV");
   });
@@ -662,7 +707,9 @@ function wireEvents() {
   });
 
   $("btn-run-csv").addEventListener("click", () => {
-    handleCsvInput($("csv-paste-input").value, "Uploaded shop CSV");
+    const taVal = $("csv-paste-input").value;
+    const payload = lastUploadedCsvFullText && taVal === lastUploadedCsvPreview ? lastUploadedCsvFullText : taVal;
+    handleCsvInput(payload, "Uploaded shop CSV");
   });
 
   $("rng-commission").addEventListener("input", (e) => {

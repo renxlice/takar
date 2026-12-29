@@ -537,7 +537,16 @@ export function runShopForecastAndBacktest(shopDataset, scenario = {}) {
   const rows = Array.isArray(shopDataset.rows) ? shopDataset.rows : [];
   const skus = Array.isArray(shopDataset.skus) ? shopDataset.skus : [];
   const maxDayIdx = rows.reduce((m, r) => Math.max(m, r.dayIdx), 0);
-  const splitIdx = Math.max(7, Math.floor((maxDayIdx + 1) * 0.75)); // Train on first 75% (21 days), test unseen last 25% (7 days)
+  const totalDays = maxDayIdx + 1;
+  // Chronological split: 75/25 for >=10 days (21/7 on 28-day shops), adaptive for 5-9 day uploads
+  const splitIdx =
+    totalDays >= 10
+      ? Math.max(7, Math.floor(totalDays * 0.75))
+      : totalDays >= 5
+        ? Math.max(3, totalDays - 2)
+        : totalDays;
+  const minTrainForBt = totalDays >= 10 ? 6 : 3;
+  const minTestForBt = totalDays >= 10 ? 2 : 1;
 
   const forecasts = [];
   const btTotals = {
@@ -553,7 +562,9 @@ export function runShopForecastAndBacktest(shopDataset, scenario = {}) {
       .sort((a, b) => a.dayIdx - b.dayIdx);
     if (skuRows.length === 0) continue;
 
-    const effCost = +(sku.cost * costMult).toFixed(2);
+    const effCost = sku.cost === +sku.cost.toFixed(2)
+      ? +(sku.cost * costMult).toFixed(2)
+      : +(sku.cost * costMult).toFixed(6);
 
     // 1. Fit full-history model for Tomorrow's live recommendation
     const fullX = skuRows.map((r) => rowToFeatures(r, Math.max(1, maxDayIdx)));
@@ -610,7 +621,7 @@ export function runShopForecastAndBacktest(shopDataset, scenario = {}) {
     // 2. Strict Chronological Out-of-Sample Backtest (Train Days 0..splitIdx-1 -> Test unseen Days splitIdx..end)
     const trainRows = skuRows.filter((r) => r.dayIdx < splitIdx);
     const testRows = skuRows.filter((r) => r.dayIdx >= splitIdx);
-    if (trainRows.length >= 6 && testRows.length >= 2) {
+    if (trainRows.length >= minTrainForBt && testRows.length >= minTestForBt) {
       const trainMax = Math.max(1, splitIdx - 1);
       const trX = trainRows.map((r) => rowToFeatures(r, trainMax));
       const trY = trainRows.map((r) => r.demand);
@@ -665,18 +676,20 @@ export function runShopForecastAndBacktest(shopDataset, scenario = {}) {
     finalizeBt(btTotals.gutOverprep)
   ];
 
+  const hasBacktest = btTotals.takar.demand > 0;
   const takarBt = backtestRows[0];
   const gutBt = backtestRows[3];
-  const weeklyProfitLift = +(takarBt.profit - gutBt.profit).toFixed(2);
-  const monthlyProfitLift = +(weeklyProfitLift * 4.33).toFixed(0);
-  const weeklyWasteKgSaved = +(Math.max(0, gutBt.wasteKg - takarBt.wasteKg)).toFixed(1);
+  const weeklyProfitLift = hasBacktest ? +(takarBt.profit - gutBt.profit).toFixed(2) : 0;
+  const monthlyProfitLift = hasBacktest ? +(weeklyProfitLift * 4.33).toFixed(0) : 0;
+  const weeklyWasteKgSaved = hasBacktest ? +(Math.max(0, gutBt.wasteKg - takarBt.wasteKg)).toFixed(1) : 0;
 
   const elapsedMs = +(((typeof performance !== "undefined" ? performance.now() : Date.now()) - t0)).toFixed(2);
 
   return {
     elapsedMs,
-    trainDays: splitIdx,
-    testDays: Math.max(0, maxDayIdx + 1 - splitIdx),
+    totalDays,
+    trainDays: hasBacktest ? splitIdx : totalDays,
+    testDays: hasBacktest ? Math.max(0, totalDays - splitIdx) : 0,
     scenario: {
       dow,
       dayName: DAY_NAMES[dow] || "Tue",
@@ -693,6 +706,7 @@ export function runShopForecastAndBacktest(shopDataset, scenario = {}) {
       totalAvoidedWasteKg: +forecasts.reduce((s, f) => s + f.avoidedWasteKg, 0).toFixed(2)
     },
     backtest: {
+      hasBacktest,
       rows: backtestRows,
       weeklyProfitLift,
       monthlyProfitLift,
@@ -713,7 +727,9 @@ export function analyzeDeliveryMargins(skus, options = {}) {
   const costMult = 1 + inflationPct / 100;
 
   const items = skus.map((sku) => {
-    const effCost = +(sku.cost * costMult).toFixed(2);
+    const effCost = sku.cost === +sku.cost.toFixed(2)
+      ? +(sku.cost * costMult).toFixed(2)
+      : +(sku.cost * costMult).toFixed(6);
     const packaging = Number(sku.packaging || 0.45);
     const dineInProfit = +(sku.price - effCost).toFixed(2);
     const dineInMarginPct = sku.price > 0 ? +((dineInProfit / sku.price) * 100).toFixed(1) : 0;
@@ -740,6 +756,7 @@ export function analyzeDeliveryMargins(skus, options = {}) {
       price: sku.price,
       effectiveCost: effCost,
       packaging,
+      paymentFee,
       dineInProfit,
       dineInMarginPct,
       commissionCut,
@@ -879,17 +896,34 @@ export function exportPrepSheetCsv(forecastResult) {
  * Enforces 5 MB size cap, rejects binary headers (PDF/ZIP/EXE/PNG), auto-detects columns.
  */
 export function parsePosCsv(rawText, shopName = "Uploaded Local Shop") {
-  const text = String(rawText || "");
-  if (text.length === 0) throw new Error("CSV file is empty.");
-  if (text.length > 5 * 1024 * 1024) throw new Error("CSV exceeds 5 MB local safety limit.");
-  if (/^(%PDF-|PK\x03\x04|MZ|\x89PNG|\xff\xd8\xff)/.test(text.slice(0, 8)) || /\x00/.test(text.slice(0, 512))) {
+  const raw = String(rawText || "");
+  if (raw.length === 0) throw new Error("CSV file is empty.");
+  if (raw.length > 5 * 1024 * 1024) throw new Error("CSV exceeds 5 MB local safety limit.");
+  if (/^(%PDF-|PK\x03\x04|MZ|\x89PNG|\xff\xd8\xff)/.test(raw.slice(0, 8)) || /\x00/.test(raw.slice(0, 512))) {
     throw new Error("Binary file rejected. Please upload a plain-text .csv sales export.");
   }
 
+  // Strip UTF-8 BOM from Excel exports
+  const text = raw.replace(/^\uFEFF/, "");
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length < 6) {
     throw new Error("Need at least a header row plus 5 daily sales rows to train the local forecaster.");
   }
+
+  // Auto-detect CSV delimiter (comma, semicolon for ID/EU Excel, or tab for clipboard TSV)
+  const detectDelimiter = (headerLine) => {
+    const counts = { ",": 0, ";": 0, "\t": 0 };
+    let inQ = false;
+    for (let i = 0; i < headerLine.length; i++) {
+      const ch = headerLine[i];
+      if (ch === '"') inQ = !inQ;
+      else if (!inQ && ch in counts) counts[ch]++;
+    }
+    if (counts[";"] > counts[","] && counts[";"] >= counts["\t"]) return ";";
+    if (counts["\t"] > counts[","] && counts["\t"] > counts[";"]) return "\t";
+    return ",";
+  };
+  const delim = detectDelimiter(lines[0]);
 
   const splitCsvLine = (line) => {
     const out = [];
@@ -900,7 +934,7 @@ export function parsePosCsv(rawText, shopName = "Uploaded Local Shop") {
       if (ch === '"') {
         if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
         else inQ = !inQ;
-      } else if (ch === "," && !inQ) {
+      } else if (ch === delim && !inQ) {
         out.push(cur.trim());
         cur = "";
       } else {
@@ -911,10 +945,50 @@ export function parsePosCsv(rawText, shopName = "Uploaded Local Shop") {
     return out;
   };
 
+  // Normalize common POS date formats (YYYY-MM-DD, YYYY/MM/DD, DD/MM/YYYY, MM/DD/YYYY) to ISO YYYY-MM-DD
+  const normalizeIsoDate = (val, rowIdx) => {
+    const s = String(val || "").trim().split(/[ T]/)[0];
+    const iso = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    if (iso) {
+      return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
+    }
+    const dmy = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+    if (dmy) {
+      const a = Number(dmy[1]);
+      const b = Number(dmy[2]);
+      const y = dmy[3];
+      // If first number > 12 it is definitely DD/MM/YYYY; if second > 12 it is MM/DD/YYYY; default DD/MM/YYYY
+      const day = a > 12 ? a : b > 12 ? b : a;
+      const mon = a > 12 ? b : b > 12 ? a : b;
+      if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
+        return `${y}-${String(mon).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      }
+    }
+    return `2026-12-${String(1 + ((rowIdx - 1) % 28)).padStart(2, "0")}`;
+  };
+
+  // Parse numeric money/count cell safely (supports "Rp 28.000", "$4.50", "4,50", "1,250.50")
+  const parseNumCell = (val, fallback = NaN) => {
+    let s = String(val || "").trim().replace(/[^0-9.,\-]/g, "");
+    if (!s) return fallback;
+    // Indonesian/EU thousands separator pattern like "28.000" or "1.250.000"
+    if (/^\d{1,3}(\.\d{3})+$/.test(s)) {
+      s = s.replace(/\./g, "");
+    } else if (/^\d+,\d{1,2}$/.test(s)) {
+      // EU/ID decimal comma like "4,50"
+      s = s.replace(",", ".");
+    } else {
+      // Standard US thousands comma like "1,250.50"
+      s = s.replace(/,/g, "");
+    }
+    const n = Number(s);
+    return Number.isFinite(n) ? n : fallback;
+  };
+
   const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z0-9_]/g, ""));
   const findCol = (patterns) => headers.findIndex((h) => patterns.some((p) => h.includes(p)));
 
-  const iDate = findCol(["date", "tanggal", "day"]);
+  const iDate = findCol(["date", "tanggal", "tgl", "day"]);
   const iItem = findCol(["item", "sku", "product", "menu", "produk", "nama"]);
   const iSold = findCol(["sold", "qty", "quantity", "demand", "terjual", "units"]);
   const iWasted = findCol(["waste", "unsold", "spoil", "sisa", "leftover"]);
@@ -929,47 +1003,80 @@ export function parsePosCsv(rawText, shopName = "Uploaded Local Shop") {
 
   const parsedRaw = [];
   const uniqueDates = new Set();
-  const skuMap = new Map();
-
   const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype", "valueof", "tostring"]);
 
-  for (let r = 1; r < Math.min(lines.length, 4000); r++) {
+  for (let r = 1; r < Math.min(lines.length, 10000); r++) {
     const cols = splitCsvLine(lines[r]);
     const item = String(cols[iItem] || "").replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, 64);
-    const sold = Number(String(cols[iSold] || "").replace(/[^0-9.\-]/g, ""));
+    const sold = parseNumCell(cols[iSold], NaN);
     if (!item || !Number.isFinite(sold) || sold < 0 || sold > 50000) continue;
 
-    const dateStr = iDate >= 0 && cols[iDate] ? cols[iDate].slice(0, 10) : `2026-12-${String(1 + ((r - 1) % 28)).padStart(2, "0")}`;
-    const wastedRaw = iWasted >= 0 ? Math.max(0, Number(String(cols[iWasted] || "0").replace(/[^0-9.]/g, "")) || 0) : Math.round(sold * 0.12);
-    const wasted = Math.min(50000, wastedRaw);
-    const price = iPrice >= 0 ? Math.min(10000, Math.max(0.5, Number(String(cols[iPrice] || "6").replace(/[^0-9.]/g, "")) || 6.0)) : 6.0;
-    const cost = iCost >= 0 ? Math.min(10000, Math.max(0.2, Number(String(cols[iCost] || "").replace(/[^0-9.]/g, "")) || +(price * 0.42).toFixed(2))) : +(price * 0.42).toFixed(2);
+    const dateStr = iDate >= 0 && cols[iDate] ? normalizeIsoDate(cols[iDate], r) : normalizeIsoDate("", r);
+    const wastedVal = iWasted >= 0 ? Math.max(0, parseNumCell(cols[iWasted], 0)) : Math.round(sold * 0.12);
+    const wasted = Math.min(50000, wastedVal);
+    const rawPrice = iPrice >= 0 ? parseNumCell(cols[iPrice], NaN) : NaN;
+    const rawCost = iCost >= 0 ? parseNumCell(cols[iCost], NaN) : NaN;
     const wRaw = iWeather >= 0 ? String(cols[iWeather] || "").toLowerCase() : "";
-    const rainIndex = /storm|heavy|lebat/.test(wRaw) ? 1.0 : /rain|hujan/.test(wRaw) ? 0.72 : /cloud|mendung/.test(wRaw) ? 0.3 : 0.0;
+    const rainIndex = /storm|heavy|lebat|badai/.test(wRaw) ? 1.0 : /rain|hujan/.test(wRaw) ? 0.72 : /cloud|mendung|berawan/.test(wRaw) ? 0.3 : 0.0;
     const eRaw = iEvent >= 0 ? String(cols[iEvent] || "").toLowerCase() : "";
-    const eventBoost = /holiday|market|libur/.test(eRaw) ? 1.0 : /event|campus|acara|promo/.test(eRaw) ? 0.85 : /payday|gajian/.test(eRaw) ? 0.45 : 0.0;
+    const eventBoost = /holiday|market|libur|bazar/.test(eRaw) ? 1.0 : /event|campus|acara|promo/.test(eRaw) ? 0.85 : /payday|gajian/.test(eRaw) ? 0.45 : 0.0;
 
     uniqueDates.add(dateStr);
-    let skuId = item.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `sku-${skuMap.size + 1}`;
+    let skuId = item.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `sku-${r}`;
     if (RESERVED_KEYS.has(skuId)) skuId = `item-${skuId}`;
-    if (!skuMap.has(skuId)) {
-      skuMap.set(skuId, {
-        id: skuId,
-        name: item,
-        category: "Uploaded SKU",
-        price,
-        cost: Math.min(cost, +(price * 0.88).toFixed(2)),
-        salvage: +(cost * 0.1).toFixed(2),
-        packaging: 0.45,
-        weightKg: 0.25,
-        defaultLeftover: Math.max(2, Math.round(wasted))
-      });
-    }
-    parsedRaw.push({ dateStr, skuId, item, sold: Math.round(sold), wasted: Math.round(wasted), price, cost, rainIndex, eventBoost });
+    parsedRaw.push({ dateStr, skuId, item, sold: Math.round(sold), wasted: Math.round(wasted), rawPrice, rawCost, rainIndex, eventBoost });
   }
 
-  if (parsedRaw.length < 5 || skuMap.size === 0) {
-    throw new Error("Could not extract valid sales rows. Check numeric formatting in your CSV.");
+  if (parsedRaw.length < 5) {
+    throw new Error("Could not extract at least 5 valid sales rows. Check numeric formatting in your CSV.");
+  }
+
+  // Auto-detect IDR vs USD scale so Indonesian POS exports (e.g. Rp 28.000) never get misread as $10,000 USD
+  const validPrices = parsedRaw.map((p) => p.rawPrice).filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+  const medianRawPrice = validPrices.length > 0 ? validPrices[Math.floor(validPrices.length / 2)] : 6.0;
+  const isIdrScale = medianRawPrice >= 1000;
+  const fxIdr = 15800;
+  const scaleDiv = isIdrScale ? fxIdr : 1;
+
+  const skuMap = new Map();
+  const skuWasteAcc = new Map();
+  for (const p of parsedRaw) {
+    const scaledPrice = Number.isFinite(p.rawPrice) && p.rawPrice > 0
+      ? Math.min(10000, Math.max(0.15, p.rawPrice / scaleDiv))
+      : 6.0;
+    const scaledCost = Number.isFinite(p.rawCost) && p.rawCost > 0
+      ? Math.min(scaledPrice * 0.88, Math.max(0.05, p.rawCost / scaleDiv))
+      : +(scaledPrice * 0.42).toFixed(6);
+    p.price = +scaledPrice.toFixed(6);
+    p.cost = +scaledCost.toFixed(6);
+
+    if (!skuMap.has(p.skuId)) {
+      skuMap.set(p.skuId, {
+        id: p.skuId,
+        name: p.item,
+        category: "Uploaded SKU",
+        price: p.price,
+        cost: p.cost,
+        salvage: +(p.cost * 0.1).toFixed(6),
+        packaging: isIdrScale ? +(3000 / fxIdr).toFixed(6) : 0.45,
+        weightKg: 0.25,
+        defaultLeftover: Math.max(1, Math.round(p.wasted))
+      });
+      skuWasteAcc.set(p.skuId, { sum: p.wasted, count: 1 });
+    } else {
+      const existing = skuMap.get(p.skuId);
+      existing.price = p.price;
+      existing.cost = p.cost;
+      existing.salvage = +(p.cost * 0.1).toFixed(4);
+      const acc = skuWasteAcc.get(p.skuId);
+      acc.sum += p.wasted;
+      acc.count += 1;
+      existing.defaultLeftover = Math.max(1, Math.round(acc.sum / acc.count));
+    }
+  }
+
+  if (skuMap.size === 0) {
+    throw new Error("Could not extract valid menu items from your CSV.");
   }
 
   const sortedDates = Array.from(uniqueDates).sort();
@@ -1008,10 +1115,11 @@ export function parsePosCsv(rawText, shopName = "Uploaded Local Shop") {
     name: shopName.slice(0, 60),
     tagline: `Custom POS CSV · ${skuMap.size} SKUs · ${sortedDates.length} days parsed 100% locally (0 bytes uploaded)`,
     city: "Local Device",
-    currency: "USD",
-    fxIdr: 15800,
+    currency: isIdrScale ? "IDR" : "USD",
+    detectedCurrency: isIdrScale ? "IDR" : "USD",
+    fxIdr,
     defaultCommission: 0.25,
-    defaultPaymentFee: 0.30,
+    defaultPaymentFee: isIdrScale ? +(2000 / fxIdr).toFixed(4) : 0.30,
     pickupWindow: "6:00 PM – 7:30 PM",
     baselineWasteNote: "Trained directly on your uploaded local sales CSV without leaving this browser.",
     skus: Array.from(skuMap.values()).slice(0, 12),
