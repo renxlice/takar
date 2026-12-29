@@ -75,18 +75,37 @@ export class ShelfVisualizer3D {
     this.dragYawStart = 0;
     this.dragPitchStart = 0;
     this.rafId = null;
+    this._drawScheduled = false;
+    this._lastW = 0;
+    this._lastH = 0;
     this.currencyMode = "USD";
     this.fxIdr = 15800;
 
     if (canvas && typeof window !== "undefined") {
       this._bindInteractions();
-      this._onResize = () => this.drawFrame();
+      this._onResize = () => this._scheduleDraw();
       window.addEventListener("resize", this._onResize);
       if (typeof ResizeObserver !== "undefined") {
-        this._ro = new ResizeObserver(() => this.drawFrame());
+        this._ro = new ResizeObserver((entries) => {
+          const cr = entries[0] && entries[0].contentRect;
+          const nw = cr ? Math.floor(cr.width) : 0;
+          const nh = cr ? Math.floor(cr.height) : 0;
+          if (nw !== this._lastW || nh !== this._lastH) {
+            this._scheduleDraw();
+          }
+        });
         this._ro.observe(canvas);
       }
     }
+  }
+
+  _scheduleDraw() {
+    if (this.rafId || this._drawScheduled) return;
+    this._drawScheduled = true;
+    requestAnimationFrame(() => {
+      this._drawScheduled = false;
+      this.drawFrame();
+    });
   }
 
   _bindInteractions() {
@@ -108,7 +127,9 @@ export class ShelfVisualizer3D {
     };
 
     const move = (e) => {
-      const p = getPos(e);
+      const r = c.getBoundingClientRect();
+      const pt = e.touches && e.touches[0] ? e.touches[0] : e;
+      const p = { x: pt.clientX - r.left, y: pt.clientY - r.top };
       if (this.isDragging) {
         const dx = p.x - this.dragStartX;
         const dy = p.y - this.dragStartY;
@@ -117,7 +138,17 @@ export class ShelfVisualizer3D {
         this.startLoop();
         return;
       }
-      // Hit-test hovered column for interactive tooltip
+      // Ignore pointer moves outside canvas bounds
+      if (p.x < 0 || p.y < 0 || p.x > r.width || p.y > r.height) {
+        if (this.hoveredIdx !== -1) {
+          this.hoveredIdx = -1;
+          c.style.cursor = "grab";
+          if (typeof this.onHoverChange === "function") this.onHoverChange(null);
+          this._scheduleDraw();
+        }
+        return;
+      }
+      // Hit-test hovered column for interactive canvas readout
       let hit = -1;
       for (let i = this.hitZones.length - 1; i >= 0; i--) {
         const z = this.hitZones[i];
@@ -132,7 +163,7 @@ export class ShelfVisualizer3D {
         if (typeof this.onHoverChange === "function") {
           this.onHoverChange(hit >= 0 ? this.items[hit] : null);
         }
-        this.drawFrame();
+        this._scheduleDraw();
       }
     };
 
@@ -146,7 +177,7 @@ export class ShelfVisualizer3D {
       if (this.hoveredIdx !== -1) {
         this.hoveredIdx = -1;
         if (typeof this.onHoverChange === "function") this.onHoverChange(null);
-        this.drawFrame();
+        this._scheduleDraw();
       }
     };
 
@@ -295,6 +326,8 @@ export class ShelfVisualizer3D {
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(280, Math.floor(rect.width || 640));
     const h = Math.max(260, Math.floor(rect.height || 340));
+    this._lastW = w;
+    this._lastH = h;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
       canvas.width = w * dpr;
@@ -517,8 +550,18 @@ export class ShelfVisualizer3D {
     if (w >= 460) {
       ctx.textAlign = "right";
       ctx.font = "400 11px 'JetBrains Mono', ui-monospace, monospace";
-      ctx.fillStyle = "#857d71";
-      ctx.fillText("Drag to orbit 3D counter", w - 16, 26);
+      const hov = this.hoveredIdx >= 0 ? items[this.hoveredIdx] : null;
+      if (hov) {
+        ctx.fillStyle = "#efe9de";
+        ctx.fillText(
+          `${hov.name} · Q* ${hov.optimalQ} (exp ${hov.muTomorrow}, CR ${hov.criticalRatio}%)`,
+          w - 16,
+          26
+        );
+      } else {
+        ctx.fillStyle = "#857d71";
+        ctx.fillText("Drag to orbit 3D counter", w - 16, 26);
+      }
     }
 
     ctx.restore();

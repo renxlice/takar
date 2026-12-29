@@ -758,8 +758,9 @@ button, input, textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 12px;
+  min-height: 24px;
   margin-bottom: 16px;
 }
 
@@ -768,6 +769,7 @@ button, input, textarea {
   font-size: 15px;
   font-weight: 500;
   color: var(--text);
+  flex-shrink: 0;
 }
 
 .card-meta {
@@ -775,6 +777,9 @@ button, input, textarea {
   font-size: 12px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .canvas-stage {

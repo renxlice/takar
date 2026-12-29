@@ -85,16 +85,8 @@ function initLeftoversFromShop(shop) {
   appState.leftovers = map;
 }
 
-// Interactive 3D Counter with hover inspection readout
-const shelf3d = new ShelfVisualizer3D($("shelf-3d-canvas"), (hoveredItem) => {
-  const hint = $("prep-hover-hint");
-  if (!hint) return;
-  if (!hoveredItem) {
-    hint.textContent = "Solid Q* vs dashed waste cut";
-  } else {
-    hint.textContent = `${hoveredItem.name}: bake ${hoveredItem.optimalQ} (expected ${hoveredItem.muTomorrow}, CR ${hoveredItem.criticalRatio}%)`;
-  }
-});
+// Interactive 3D Counter — hover readout renders directly inside the 3D canvas (zero DOM reflow/jitter)
+const shelf3d = new ShelfVisualizer3D($("shelf-3d-canvas"), null);
 
 function setActiveView(viewId, scrollIntoWorkbench = false) {
   const valid = ["prep", "margin", "rescue", "proof"];
